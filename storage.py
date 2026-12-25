@@ -88,9 +88,28 @@ def save_meta(document: Dict) -> None:
     meta = {
         key: value
         for key, value in document.items()
-        if key not in {"bytes", "progress"}
+        if key not in {"bytes", "progress", "index"}
     }
     _atomic_write_text(folder / "meta.json", json.dumps(meta, ensure_ascii=True, indent=2))
+
+
+def save_index(doc_id: str, index: Dict) -> None:
+    folder = document_dir(doc_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(folder / "index.json", json.dumps(index, ensure_ascii=True))
+
+
+def load_index(doc_id: str) -> Optional[Dict]:
+    path = document_dir(doc_id) / "index.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or not data.get("chunks"):
+        return None
+    return data
 
 
 def save_document(document: Dict, write_pdf: bool = True) -> None:
@@ -98,6 +117,8 @@ def save_document(document: Dict, write_pdf: bool = True) -> None:
     if write_pdf or not pdf_path.is_file():
         save_pdf(document)
     save_meta(document)
+    if document.get("index"):
+        save_index(document["id"], document["index"])
 
 
 def load_document(doc_id: str) -> Optional[Dict]:
@@ -114,6 +135,14 @@ def load_document(doc_id: str) -> Optional[Dict]:
     document.setdefault("lastResult", None)
     document["progress"] = recover_progress(document.get("progress"))
     document.setdefault("lastAccessedAt", document.get("uploadedAt"))
+    document.setdefault("chatHistory", [])
+    document["index"] = load_index(doc_id)
+    if document["index"]:
+        document["ragStatus"] = "ready"
+        document["ragError"] = None
+    else:
+        document.setdefault("ragStatus", "pending")
+        document.setdefault("ragError", None)
     return document
 
 

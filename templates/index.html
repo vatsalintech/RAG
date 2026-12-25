@@ -12,7 +12,7 @@
       <span class="brand-mark">PS</span>
       <div>
         <h1>PDF Summarizer</h1>
-        <p>Upload, preview, extract, and summarize in one place.</p>
+        <p>Upload, preview, summarize, and ask questions about a PDF.</p>
       </div>
     </div>
   </header>
@@ -45,8 +45,8 @@
           <p>Gemini writes short, medium, or detailed summaries of a page, a selection, or the whole file.</p>
         </article>
         <article>
-          <h3>Takeaways and export</h3>
-          <p>Keep the important points, then download the result as text or PDF.</p>
+          <h3>Takeaways, questions, and export</h3>
+          <p>Keep the important points, ask questions about the PDF, then download the summary.</p>
         </article>
       </div>
     </section>
@@ -141,6 +141,19 @@
         <div id="takeaways-block" class="hidden">
           <h3>Important takeaways</h3>
           <ul id="takeaways"></ul>
+        </div>
+        <div class="chat-panel">
+          <div class="panel-head">
+            <h2>Ask this PDF</h2>
+            <p id="rag-status" class="muted">Preparing this document for questions…</p>
+          </div>
+          <div id="chat-log" class="chat-log">
+            <p class="muted">Ask a question about the uploaded PDF.</p>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" maxlength="1000" placeholder="Ask a question about this PDF" disabled />
+            <button type="submit" class="btn primary" id="chat-send" disabled>Ask</button>
+          </form>
         </div>
       </section>
     </section>

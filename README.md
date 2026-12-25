@@ -1,6 +1,6 @@
 # PDF Summarizer
 
-A lightweight local web app for uploading a PDF, previewing it, extracting text, and generating short, medium, or detailed summaries with the **Gemini API**.
+A lightweight local web app for uploading a PDF, previewing it, extracting text, generating summaries, and asking questions about the document with a small **RAG** pipeline on the **Gemini API**.
 
 The project stays small on purpose. It uses Flask, pypdf, fpdf2, and the official `google-genai` client. It does **not** install PyTorch, Transformers, TensorFlow, or local model weights.
 
@@ -22,6 +22,7 @@ Requires **Python 3.12**.
 - Retry automatically when Gemini free-tier rate limits are hit
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
+- Ask questions about the uploaded PDF and see the pages used for the answer
 
 ## Setup
 
@@ -43,6 +44,7 @@ Optional:
 
 ```bash
 GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBED_MODEL=gemini-embedding-001
 ```
 
 Then run:
@@ -72,13 +74,22 @@ pytest
 
 Default model: `gemini-3.5-flash-lite` because it has a stronger free-tier daily request quota than the larger Flash models.
 
-Uploaded PDFs and the last summary are stored locally in `uploads/` so a browser refresh can restore the session. Saved documents expire after 3 hours unless they are opened again. Override that window with `PDF_SUMMARIZER_TTL_HOURS`.
+## How questions work
+
+1. After upload, split the cleaned PDF text into small overlapping chunks
+2. Create Gemini embeddings for those chunks and store them locally
+3. When you ask a question, retrieve the closest chunks
+4. Ask Gemini to answer only from those excerpts and return the page numbers used
+
+This is a light RAG setup. It does not install a local embedding model or a separate vector database.
+
+Uploaded PDFs, the last summary, the question index, and recent chat messages are stored locally in `uploads/` so a browser refresh can restore the session. Saved documents expire after 3 hours unless they are opened again. Override that window with `PDF_SUMMARIZER_TTL_HOURS`.
 
 ## Notes
 
 - Upload limit: 25 MB
 - Best results come from PDFs that already contain selectable text
-- Scanned image-only PDFs cannot be summarized yet
+- Scanned image-only PDFs cannot be summarized or questioned yet
 - Free Gemini quotas can change; check your limits in AI Studio if you hit rate-limit errors
 - Do not upload private or sensitive PDFs on the free tier if you are concerned about Google using content to improve products
 

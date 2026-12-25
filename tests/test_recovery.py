@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from pathlib import Path
 
 import app as app_module
@@ -21,8 +22,8 @@ def test_restart_recovers_stuck_running_progress():
             "pageCount": 5,
             "pages": [{"page": 1, "text": "Hello world from a saved PDF.", "wordCount": 6, "charCount": 29}],
             "bytes": SAMPLE.read_bytes(),
-            "uploadedAt": "2026-12-23T18:00:00",
-            "lastAccessedAt": "2026-12-23T18:00:00",
+            "uploadedAt": datetime.now().isoformat(timespec="seconds"),
+            "lastAccessedAt": datetime.now().isoformat(timespec="seconds"),
             "totalWords": 6,
             "lastResult": None,
             "progress": {"status": "running", "message": "Summarizing…", "current": 1, "total": 2},

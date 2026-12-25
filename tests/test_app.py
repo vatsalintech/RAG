@@ -87,6 +87,34 @@ def test_summary_progress_and_pdf_export(monkeypatch):
     assert pdf_export.data.startswith(b"%PDF")
 
 
+def test_ask_endpoint_uses_ready_index(monkeypatch):
+    client = app.test_client()
+    document = _upload(client)
+    doc_id = document["id"]
+    stored = app_module.DOCUMENTS[doc_id]
+    stored["index"] = {
+        "chunks": [{"page": 1, "text": "Sample text", "embedding": [1.0, 0.0]}]
+    }
+    stored["ragStatus"] = "ready"
+
+    monkeypatch.setattr(
+        app_module,
+        "ask_document",
+        lambda index, question: {
+            "answer": "The sample PDF is used for upload tests.",
+            "pages": [1],
+            "sources": [{"page": 1, "snippet": "Sample text"}],
+        },
+    )
+
+    response = client.post(f"/api/documents/{doc_id}/ask", json={"question": "What is this file for?"})
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["ok"] is True
+    assert "upload tests" in payload["result"]["answer"]
+    assert payload["chatHistory"][-1]["role"] == "assistant"
+
+
 def test_progress_updates_do_not_rewrite_pdf(monkeypatch):
     def fake_summarize(pages, page_numbers, length="medium", progress=None):
         if progress:

@@ -1,0 +1,46 @@
+import rag
+from rag import ask_document, chunk_pages, cosine_similarity, retrieve_chunks
+
+
+def test_chunk_pages_keeps_page_numbers_and_overlap():
+    pages = [
+        {"page": 1, "text": "Alpha sentence. " * 80},
+        {"page": 2, "text": "Beta sentence. " * 80},
+    ]
+    chunks = chunk_pages(pages)
+    assert len(chunks) >= 2
+    assert {chunk["page"] for chunk in chunks} == {1, 2}
+    assert all(chunk["text"] for chunk in chunks)
+
+
+def test_retrieve_chunks_ranks_by_similarity(monkeypatch):
+    index = {
+        "chunks": [
+            {"page": 1, "text": "The trial included 42 students.", "embedding": [1.0, 0.0]},
+            {"page": 2, "text": "Unrelated weather notes.", "embedding": [0.0, 1.0]},
+        ]
+    }
+    monkeypatch.setattr(rag, "embed_texts", lambda texts, task_type: [[0.9, 0.1]])
+    selected = retrieve_chunks(index, "How many students were in the trial?", top_k=1)
+    assert selected[0]["page"] == 1
+    assert "42 students" in selected[0]["text"]
+    assert cosine_similarity([1.0, 0.0], [1.0, 0.0]) == 1.0
+
+
+def test_ask_document_returns_grounded_answer(monkeypatch):
+    monkeypatch.setattr(
+        rag,
+        "retrieve_chunks",
+        lambda index, question, top_k=4: [
+            {"page": 5, "text": "Average reading time fell by 37%.", "score": 0.91}
+        ],
+    )
+    monkeypatch.setattr(
+        rag,
+        "answer_question",
+        lambda question, chunks: {"answer": "Reading time fell by 37%.", "pages": [5]},
+    )
+    result = ask_document({"chunks": [{"page": 5, "text": "x", "embedding": [1.0]}]}, "What changed?")
+    assert "37%" in result["answer"]
+    assert result["pages"] == [5]
+    assert result["sources"][0]["page"] == 5

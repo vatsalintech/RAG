@@ -12,6 +12,8 @@
     result: null,
     rendering: false,
     polling: false,
+    ragPolling: false,
+    asking: false,
   };
 
   const els = {
@@ -44,6 +46,11 @@
     copyBtn: document.getElementById("copy-btn"),
     exportTxt: document.getElementById("export-txt"),
     exportPdf: document.getElementById("export-pdf"),
+    ragStatus: document.getElementById("rag-status"),
+    chatLog: document.getElementById("chat-log"),
+    chatForm: document.getElementById("chat-form"),
+    chatInput: document.getElementById("chat-input"),
+    chatSend: document.getElementById("chat-send"),
   };
 
   function showBanner(message, ok = false) {
@@ -113,6 +120,91 @@
     els.copyBtn.disabled = true;
     els.exportTxt.disabled = true;
     els.exportPdf.disabled = true;
+    renderChat([]);
+    setChatReady(false, "Preparing this document for questions…");
+  }
+
+  function setChatReady(isReady, message) {
+    els.chatInput.disabled = !isReady || state.asking;
+    els.chatSend.disabled = !isReady || state.asking;
+    els.ragStatus.textContent = message;
+  }
+
+  function renderChat(history) {
+    const items = history || [];
+    if (!items.length) {
+      els.chatLog.innerHTML = '<p class="muted">Ask a question about the uploaded PDF.</p>';
+      return;
+    }
+    els.chatLog.innerHTML = items.map((item) => {
+      const pages = item.pages?.length ? `<p class="chat-sources">Pages ${item.pages.join(", ")}</p>` : "";
+      return `<div class="chat-msg ${item.role === "user" ? "user" : "assistant"}">${escapeHtml(item.text)}${pages}</div>`;
+    }).join("");
+    els.chatLog.scrollTop = els.chatLog.scrollHeight;
+  }
+
+  function applyRagState(document) {
+    const status = document?.ragStatus || "pending";
+    if (status === "ready") {
+      setChatReady(true, "Ready for questions");
+      return;
+    }
+    if (status === "error") {
+      setChatReady(false, document.ragError || "Questions are unavailable for this PDF.");
+      return;
+    }
+    setChatReady(false, "Preparing this document for questions…");
+  }
+
+  async function waitForRag() {
+    if (!state.document || state.ragPolling) return;
+    state.ragPolling = true;
+    try {
+      while (state.document) {
+        const response = await fetch(`/api/documents/${state.document.id}`);
+        const data = await parseJson(response);
+        state.document = data.document;
+        applyRagState(state.document);
+        renderChat(state.document.chatHistory || []);
+        if (state.document.ragStatus === "ready" || state.document.ragStatus === "error") {
+          return;
+        }
+        await sleep(700);
+      }
+    } catch (error) {
+      setChatReady(false, error.message);
+    } finally {
+      state.ragPolling = false;
+    }
+  }
+
+  async function askQuestion(event) {
+    event.preventDefault();
+    if (!state.document || state.asking) return;
+    const question = els.chatInput.value.trim();
+    if (!question) return;
+    hideBanner();
+    state.asking = true;
+    setChatReady(false, "Looking through the PDF…");
+    try {
+      const response = await fetch(`/api/documents/${state.document.id}/ask`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question }),
+      });
+      const data = await parseJson(response);
+      els.chatInput.value = "";
+      renderChat(data.chatHistory || []);
+      setChatReady(true, "Ready for questions");
+    } catch (error) {
+      showBanner(error.message);
+      applyRagState(state.document);
+    } finally {
+      state.asking = false;
+      if (state.document?.ragStatus === "ready") {
+        setChatReady(true, "Ready for questions");
+      }
+    }
   }
 
   function renderMeta() {
@@ -242,9 +334,12 @@
       renderMeta();
       renderPagePicker();
       showWorkspace();
+      applyRagState(state.document);
+      renderChat(state.document.chatHistory || []);
       await loadPreview(file);
       saveSession();
       showBanner(`Loaded ${data.document.filename} · ${data.document.pageCount} pages`, true);
+      waitForRag();
     } catch (error) {
       showBanner(error.message);
     }
@@ -262,6 +357,8 @@
     resetResults();
     renderProgress(null);
     setBusy(false);
+    state.ragPolling = false;
+    state.asking = false;
     els.fileInput.value = "";
     saveSession();
     showEmpty();
@@ -430,6 +527,11 @@
       if (meta.document.lastResult) {
         renderResult(meta.document.lastResult);
       }
+      applyRagState(meta.document);
+      renderChat(meta.document.chatHistory || []);
+      if (meta.document.ragStatus !== "ready" && meta.document.ragStatus !== "error") {
+        waitForRag();
+      }
       const progress = meta.document.progress;
       if (progress && progress.status === "error") {
         showBanner(progress.error || progress.message || "The summary was interrupted. Please generate it again.");
@@ -494,6 +596,7 @@
     });
     els.exportTxt.addEventListener("click", () => exportSummary("txt"));
     els.exportPdf.addEventListener("click", () => exportSummary("pdf"));
+    els.chatForm.addEventListener("submit", askQuestion);
 
     document.querySelectorAll('input[name="scope"]').forEach((input) => {
       input.addEventListener("change", () => {
@@ -511,6 +614,8 @@
 
     window.addEventListener("keydown", (event) => {
       if (!state.document) return;
+      const tag = (event.target && event.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (event.key === "ArrowLeft") goToPage(state.page - 1);
       if (event.key === "ArrowRight") goToPage(state.page + 1);
     });

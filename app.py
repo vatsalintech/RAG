@@ -17,7 +17,8 @@ from pdf_utils import PdfError, extract_document, human_size, validate_upload
 from storage import ACTIVE_PROGRESS, INTERRUPTED_MESSAGE
 from storage import cleanup_expired, delete_document as delete_stored_document
 from storage import interrupted_progress, load_all_documents, load_document
-from storage import save_document, save_meta
+from storage import save_document, save_index, save_meta
+from rag import RagError, ask_document, build_index
 from summarizer import SummarizerError, summarize_pages
 
 
@@ -28,6 +29,7 @@ app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 
 DOCUMENTS: Dict[str, Dict] = {}
 JOB_LOCKS: Dict[str, threading.Lock] = {}
+INDEX_LOCKS: Dict[str, threading.Lock] = {}
 VALID_LENGTHS = {"short", "medium", "detailed"}
 VALID_SCOPES = {"document", "page", "pages"}
 STORE_LOCK = threading.Lock()
@@ -52,7 +54,17 @@ def _lock_for(doc_id: str) -> threading.Lock:
 
 def _job_is_active(doc_id: str) -> bool:
     lock = JOB_LOCKS.get(doc_id)
-    return bool(lock and lock.locked())
+    index_lock = INDEX_LOCKS.get(doc_id)
+    return bool((lock and lock.locked()) or (index_lock and index_lock.locked()))
+
+
+def _index_lock_for(doc_id: str) -> threading.Lock:
+    with STORE_LOCK:
+        lock = INDEX_LOCKS.get(doc_id)
+        if lock is None:
+            lock = threading.Lock()
+            INDEX_LOCKS[doc_id] = lock
+        return lock
 
 
 def cleanup_store() -> None:
@@ -73,7 +85,11 @@ def load_persisted_documents() -> None:
     loaded = load_all_documents()
     for document in loaded.values():
         document["progress"] = recover_if_stale(document)
+        if document.get("ragStatus") == "indexing":
+            document["ragStatus"] = "pending"
     DOCUMENTS.update(loaded)
+    for document in list(DOCUMENTS.values()):
+        ensure_index(document)
 
 
 def recover_if_stale(document: Dict) -> Dict:
@@ -122,6 +138,9 @@ def public_document(document: Dict) -> Dict:
         "totalWords": document["totalWords"],
         "lastResult": document.get("lastResult"),
         "progress": document.get("progress"),
+        "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
+        "ragError": document.get("ragError"),
+        "chatHistory": document.get("chatHistory") or [],
     }
 
 
@@ -172,6 +191,50 @@ def _set_progress(document: Dict, progress: Dict) -> None:
         "error": progress.get("error"),
         "result": progress.get("result", current.get("result")),
     }
+
+
+def index_document(document: Dict) -> None:
+    document["ragStatus"] = "indexing"
+    document["ragError"] = None
+    persist_meta(document)
+    try:
+        index = build_index(document["pages"])
+        document["index"] = index
+        save_index(document["id"], index)
+        document["ragStatus"] = "ready"
+        document["ragError"] = None
+        persist_meta(document)
+    except RagError as exc:
+        document["ragStatus"] = "error"
+        document["ragError"] = exc.message
+        persist_meta(document)
+    except Exception:
+        document["ragStatus"] = "error"
+        document["ragError"] = "Could not prepare this PDF for questions. Please try again."
+        persist_meta(document)
+
+
+def ensure_index(document: Dict) -> None:
+    if document.get("index") and document.get("ragStatus") == "ready":
+        return
+    if document.get("ragStatus") == "indexing" and _index_lock_for(document["id"]).locked():
+        return
+    lock = _index_lock_for(document["id"])
+    if not lock.acquire(blocking=False):
+        return
+
+    def worker() -> None:
+        try:
+            current = DOCUMENTS.get(document["id"]) or document
+            if current.get("index") and current.get("ragStatus") == "ready":
+                return
+            index_document(current)
+        finally:
+            lock.release()
+
+    document["ragStatus"] = "indexing"
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
 
 
 def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> None:
@@ -267,8 +330,13 @@ def upload_document():
         "totalWords": sum(page["wordCount"] for page in pages),
         "lastResult": None,
         "progress": None,
+        "chatHistory": [],
+        "ragStatus": "pending",
+        "ragError": None,
+        "index": None,
     }
     persist_document(document, write_pdf=True)
+    ensure_index(document)
     return jsonify({"ok": True, "document": public_document(document)})
 
 
@@ -277,6 +345,7 @@ def document_meta(doc_id: str):
     try:
         document = get_document(doc_id)
         touch_document(document)
+        ensure_index(document)
     except PdfError as exc:
         return error_response(exc.message, exc.status_code)
     return jsonify({"ok": True, "document": public_document(document)})
@@ -303,6 +372,7 @@ def delete_document(doc_id: str):
     DOCUMENTS.pop(doc_id, None)
     delete_stored_document(doc_id)
     JOB_LOCKS.pop(doc_id, None)
+    INDEX_LOCKS.pop(doc_id, None)
     if not existed:
         return error_response("This document is no longer available.", 404)
     return jsonify({"ok": True})
@@ -404,6 +474,38 @@ def export_summary(doc_id: str):
             as_attachment=True,
             download_name=f"{stem}-summary.txt",
         )
+    except PdfError as exc:
+        return error_response(exc.message, exc.status_code)
+
+
+@app.route("/api/documents/<doc_id>/ask", methods=["POST"])
+def ask_document_route(doc_id: str):
+    try:
+        document = get_document(doc_id)
+        payload = request.get_json(silent=True) or {}
+        question = str(payload.get("question") or "").strip()
+        ensure_index(document)
+        if document.get("ragStatus") != "ready" or not document.get("index"):
+            if document.get("ragStatus") == "error":
+                raise RagError(document.get("ragError") or "This PDF is not ready for questions.", 503)
+            raise RagError("This PDF is still being prepared for questions. Try again in a moment.", 409)
+        result = ask_document(document["index"], question)
+        history = list(document.get("chatHistory") or [])
+        history.append({"role": "user", "text": question})
+        history.append(
+            {
+                "role": "assistant",
+                "text": result["answer"],
+                "pages": result.get("pages") or [],
+                "sources": result.get("sources") or [],
+            }
+        )
+        document["chatHistory"] = history[-20:]
+        document["lastAccessedAt"] = _now()
+        persist_meta(document)
+        return jsonify({"ok": True, "result": result, "chatHistory": document["chatHistory"]})
+    except RagError as exc:
+        return error_response(exc.message, exc.status_code)
     except PdfError as exc:
         return error_response(exc.message, exc.status_code)
 
