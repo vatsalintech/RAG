@@ -12,7 +12,7 @@
       <span class="brand-mark">PS</span>
       <div>
         <h1>PDF Summarizer</h1>
-        <p>Upload, preview, summarize, and ask questions about a PDF.</p>
+        <p>Upload, preview, summarize, and ask questions about up to 20 PDFs.</p>
       </div>
     </div>
   </header>
@@ -26,19 +26,19 @@
         class="dropzone"
         tabindex="0"
         role="button"
-        aria-label="Upload a PDF"
+        aria-label="Upload PDFs"
       >
-        <input id="file-input" type="file" accept="application/pdf,.pdf" hidden />
+        <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
         <div class="dropzone-icon">PDF</div>
-        <h2>Drop a PDF here</h2>
-        <p>or click to choose a file from your computer</p>
-        <button type="button" class="btn primary" id="browse-btn">Choose PDF</button>
-        <p class="hint">PDF only · up to 25 MB · text-based files work best</p>
+        <h2>Drop PDFs here</h2>
+        <p>or click to choose files from your computer</p>
+        <button type="button" class="btn primary" id="browse-btn">Choose PDFs</button>
+        <p class="hint">PDF only · up to 20 files · 25 MB each · text-based files work best</p>
       </div>
       <div class="feature-grid">
         <article>
           <h3>Preview and pages</h3>
-          <p>See the file, check its size and page count, and move through every page.</p>
+          <p>Upload several PDFs, switch between them, and move through every page.</p>
         </article>
         <article>
           <h3>Three summary lengths</h3>
@@ -53,6 +53,19 @@
 
     <section id="workspace" class="workspace hidden">
       <aside class="sidebar">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Documents</h2>
+            <span id="doc-count" class="muted">0 / 20</span>
+          </div>
+          <div id="file-list" class="file-list"></div>
+          <div class="file-actions">
+            <button type="button" class="btn ghost" id="add-files-btn">Add PDFs</button>
+            <button type="button" class="btn ghost" id="clear-btn">Remove all</button>
+          </div>
+          <input id="add-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+        </div>
+
         <div class="panel">
           <div class="panel-head">
             <h2>Document</h2>
@@ -85,6 +98,7 @@
             <label class="choice"><input type="radio" name="scope" value="document" checked /> Entire document</label>
             <label class="choice"><input type="radio" name="scope" value="page" /> Current page</label>
             <label class="choice"><input type="radio" name="scope" value="pages" /> Selected pages</label>
+            <label class="choice"><input type="radio" name="scope" value="all" /> All uploaded PDFs</label>
           </fieldset>
           <div id="page-picker" class="page-picker hidden"></div>
           <fieldset>

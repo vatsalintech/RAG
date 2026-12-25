@@ -133,6 +133,46 @@ h1, h2, h3, .brand-mark {
 }
 
 .sidebar { display: grid; gap: 16px; }
+
+.file-list {
+  display: grid;
+  gap: 8px;
+  max-height: 280px;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+
+.file-item {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 9px 12px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.file-item.active {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: white;
+}
+
+.file-item span {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.8;
+  margin-top: 2px;
+}
+
+.file-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.file-actions .btn { flex: 1; }
 .panel { padding: 18px; }
 
 .panel-head {

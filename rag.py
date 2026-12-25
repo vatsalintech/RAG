@@ -79,6 +79,28 @@ def _is_rate_limit(message: str) -> bool:
     )
 
 
+def _is_transient(message: str) -> bool:
+    lowered = message.lower()
+    return any(
+        token in lowered
+        for token in (
+            "503",
+            "unavailable",
+            "high demand",
+            "500",
+            "internal error",
+            "502",
+            "bad gateway",
+            "timeout",
+            "timed out",
+            "temporarily",
+            "try again later",
+            "connection reset",
+            "connection aborted",
+        )
+    )
+
+
 def _retry_wait_seconds(exc: Exception, attempt: int) -> int:
     match = RETRY_DELAY_RE.search(str(exc))
     if match:
@@ -102,7 +124,8 @@ def _with_retries(action, label: str):
                     "Gemini rejected the API key. Check GEMINI_API_KEY in your .env file.",
                     503,
                 ) from exc
-            if _is_rate_limit(message) and attempt < MAX_GEMINI_ATTEMPTS:
+            retryable = _is_rate_limit(message) or _is_transient(message)
+            if retryable and attempt < MAX_GEMINI_ATTEMPTS:
                 time.sleep(_retry_wait_seconds(exc, attempt))
                 continue
             if _is_rate_limit(message):
@@ -110,6 +133,8 @@ def _with_retries(action, label: str):
                     "Gemini free-tier limit was still reached after several retries. Wait a minute and try again.",
                     429,
                 ) from exc
+            if _is_transient(message):
+                raise RagError("Gemini is currently busy. Please try again in a minute.", 503) from exc
             raise RagError(f"Gemini could not {label} right now. Please try again.", 502) from exc
     raise RagError(f"Gemini could not {label} right now. Please try again.", 502) from last_error
 

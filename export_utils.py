@@ -22,17 +22,22 @@ def scope_label(result: Dict) -> str:
         "document": "Entire document",
         "page": f"Page {result['pages'][0]}",
         "pages": "Pages " + ", ".join(str(page) for page in result["pages"]),
+        "all": "All uploaded PDFs",
     }.get(result.get("scope", "document"), "Entire document")
 
 
 def build_export_text(document: Dict, result: Dict) -> str:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [
-        f"Summary of {document['filename']}",
+        f"Summary of {('all uploaded PDFs' if result.get('scope') == 'all' else document['filename'])}",
         f"Generated: {stamp}",
         f"Scope: {scope_label(result)}",
         f"Length: {result['length'].title()}",
-        f"Pages: {document['pageCount']}",
+        (
+            "Documents: " + ", ".join(result.get("filenames") or [])
+            if result.get("scope") == "all"
+            else f"Pages: {document['pageCount']}"
+        ),
         "",
         "SUMMARY",
         result["summary"] or "No summary could be generated.",
@@ -77,7 +82,8 @@ def build_export_pdf(document: Dict, result: Dict) -> bytes:
         family = "Export"
 
     pdf.set_font(family, "B" if family == "Helvetica" else "", 16)
-    _write_line(pdf, _safe_text(f"Summary of {document['filename']}", unicode_ok), 9)
+    title = "all uploaded PDFs" if result.get("scope") == "all" else document["filename"]
+    _write_line(pdf, _safe_text(f"Summary of {title}", unicode_ok), 9)
     pdf.ln(4)
 
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -86,7 +92,11 @@ def build_export_pdf(document: Dict, result: Dict) -> bytes:
         f"Generated: {stamp}",
         f"Scope: {scope_label(result)}",
         f"Length: {result['length'].title()}",
-        f"Pages: {document['pageCount']}",
+        (
+            "Documents: " + ", ".join(result.get("filenames") or [])
+            if result.get("scope") == "all"
+            else f"Pages: {document['pageCount']}"
+        ),
     ):
         _write_line(pdf, _safe_text(line, unicode_ok))
     pdf.ln(3)

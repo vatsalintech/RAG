@@ -184,3 +184,127 @@ def test_progress_updates_do_not_rewrite_pdf(monkeypatch):
     meta = (document_dir(doc_id) / "meta.json").read_text(encoding="utf-8")
     assert "A short saved summary." in meta
     assert '"status": "running"' not in meta
+
+
+def _clear_library(client):
+    listed = client.get("/api/documents").get_json()
+    for item in listed.get("documents") or []:
+        client.delete(f"/api/documents/{item['id']}")
+
+
+def test_upload_accepts_multiple_pdfs():
+    client = app.test_client()
+    _clear_library(client)
+    data = {
+        "files": [
+            (io.BytesIO(SAMPLE.read_bytes()), "sample-a.pdf"),
+            (io.BytesIO(SAMPLE.read_bytes()), "sample-b.pdf"),
+        ]
+    }
+    response = client.post("/api/documents", data=data, content_type="multipart/form-data")
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["ok"] is True
+    assert len(payload["documents"]) == 2
+    assert payload["document"]["filename"] == "sample-a.pdf"
+    listed = client.get("/api/documents").get_json()
+    assert listed["count"] == 2
+    assert listed["maxFiles"] == 20
+    names = {item["filename"] for item in listed["documents"]}
+    assert names == {"sample-a.pdf", "sample-b.pdf"}
+
+
+def test_upload_rejects_more_than_twenty_pdfs():
+    client = app.test_client()
+    _clear_library(client)
+    for index in range(20):
+        response = client.post(
+            "/api/documents",
+            data={"file": (io.BytesIO(SAMPLE.read_bytes()), f"sample-{index}.pdf")},
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 200
+
+    blocked = client.post(
+        "/api/documents",
+        data={"file": (io.BytesIO(SAMPLE.read_bytes()), "sample-21.pdf")},
+        content_type="multipart/form-data",
+    )
+    payload = blocked.get_json()
+    assert blocked.status_code == 400
+    assert payload["ok"] is False
+    assert "20" in payload["error"]
+    listed = client.get("/api/documents").get_json()
+    assert listed["count"] == 20
+    assert listed["remaining"] == 0
+    _clear_library(client)
+
+
+def test_upload_keeps_valid_pdfs_when_one_file_fails():
+    client = app.test_client()
+    _clear_library(client)
+    data = {
+        "files": [
+            (io.BytesIO(SAMPLE.read_bytes()), "sample.pdf"),
+            (io.BytesIO(b"not a pdf"), "notes.txt"),
+        ]
+    }
+    response = client.post("/api/documents", data=data, content_type="multipart/form-data")
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert len(payload["documents"]) == 1
+    assert payload["errors"][0]["filename"] == "notes.txt"
+    listed = client.get("/api/documents").get_json()
+    assert listed["count"] == 1
+
+
+def test_summarize_all_uploaded_pdfs(monkeypatch):
+    def fake_library(documents, length="medium", progress=None):
+        if progress:
+            progress({"status": "running", "message": "Writing a summary of all uploaded PDFs…", "current": 0, "total": 1})
+        return {
+            "summary": "Combined summary of every uploaded PDF.",
+            "sentences": ["Combined summary of every uploaded PDF."],
+            "sentenceCount": 1,
+            "sourceSentenceCount": 8,
+            "wordCount": 40,
+            "generatedWordCount": 6,
+            "takeaways": ["The files share one combined finding."],
+            "engine": "gemini",
+            "model": "test-model",
+            "mode": "single",
+            "chunkCount": 1,
+            "documentCount": len(documents),
+            "filenames": [document["filename"] for document in documents],
+        }
+
+    monkeypatch.setattr(app_module, "summarize_library", fake_library)
+    client = app.test_client()
+    _clear_library(client)
+    first = _upload(client)
+    client.post(
+        "/api/documents",
+        data={"file": (io.BytesIO(SAMPLE.read_bytes()), "sample-two.pdf")},
+        content_type="multipart/form-data",
+    )
+
+    started = client.post(
+        f"/api/documents/{first['id']}/summarize",
+        json={"scope": "all", "length": "medium"},
+    )
+    assert started.status_code == 200
+    assert started.get_json()["started"] is True
+
+    progress = None
+    for _ in range(40):
+        progress = client.get(f"/api/documents/{first['id']}/progress").get_json()["progress"]
+        if progress["status"] in {"done", "error"}:
+            break
+        time.sleep(0.05)
+
+    assert progress["status"] == "done"
+    assert progress["result"]["scope"] == "all"
+    assert progress["result"]["documentCount"] == 2
+    restored = client.get(f"/api/documents/{first['id']}").get_json()["document"]
+    assert restored["libraryResult"]["summary"].startswith("Combined summary")
+    _clear_library(client)

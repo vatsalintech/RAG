@@ -1,6 +1,6 @@
 # PDF Summarizer
 
-A lightweight local web app for uploading a PDF, previewing it, extracting text, generating summaries, and asking questions about the document with a small **RAG** pipeline on the **Gemini API**.
+A lightweight local web app for uploading up to 20 PDFs, previewing them, extracting text, generating summaries, and asking questions about the selected document with a small **RAG** pipeline on the **Gemini API**.
 
 The project stays small on purpose. It uses Flask, pypdf, fpdf2, and the official `google-genai` client. It does **not** install PyTorch, Transformers, TensorFlow, or local model weights.
 
@@ -8,21 +8,22 @@ Requires **Python 3.12**.
 
 ## Features
 
-- Upload a PDF from your computer
-- Preview the PDF and move between pages
+- Upload up to 20 PDFs from your computer
+- Switch between uploaded PDFs
+- Preview the selected PDF and move between pages
 - Show filename, file size, and page count
-- Remove the uploaded PDF
+- Remove one PDF or clear the whole set
 - Detect invalid or corrupted PDFs
 - Extract text from the document
-- Summarize the whole file, the current page, or selected pages
+- Summarize the whole file, the current page, selected pages, or all uploaded PDFs together
 - Generate short, medium, and detailed **abstractive** summaries with Gemini
 - Automatically chunk long PDFs, summarize each part, then merge into one final summary
 - Show progress while a long PDF is being summarized
 - Keep the current document and summary after a page refresh
-- Retry automatically when Gemini free-tier rate limits are hit
+- Pace Gemini requests and retry automatically when free-tier rate limits are hit
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
-- Ask questions about the uploaded PDF and see the pages used for the answer
+- Ask questions about the selected PDF and see the pages used for the answer
 - Keep answers grounded in retrieved PDF excerpts, with citations, confidence, and abstention when support is weak
 - Reuse cached answers, retrievals, and embeddings for repeated or similar questions
 - Block common prompt-injection and jailbreak questions
@@ -51,6 +52,8 @@ Optional:
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_EMBED_MODEL=gemini-embedding-001
 PDF_SUMMARIZER_CONFIDENTIAL_TERMS=Project Nightingale,internal-codename
+GEMINI_FREE_TIER_RPM=12
+GEMINI_FREE_TIER_TPM=200000
 ```
 
 Then run:
@@ -74,9 +77,10 @@ pytest
 1. Extract selectable text from the chosen pages, unwrap hard line breaks, and drop repeated headers and footers
 2. If the document is short enough, send it to Gemini in one request
 3. If it is long, split it into page chunks, summarize each chunk, then ask Gemini for one final summary
-4. Report progress after each chunk so long PDFs stay visible
-5. If Gemini returns a free-tier rate-limit error, wait and retry automatically
-6. Return connected prose plus takeaways
+4. If you choose all uploaded PDFs, combine their text when it is small enough; otherwise summarize each file, then merge those briefs into one summary
+5. Report progress after each chunk or file so long jobs stay visible
+6. Space Gemini requests to stay under typical free-tier per-minute limits, and wait/retry if a rate-limit error still occurs
+7. Return connected prose plus takeaways
 
 Default model: `gemini-3.5-flash-lite` because it has a stronger free-tier daily request quota than the larger Flash models.
 
@@ -107,7 +111,11 @@ Uploaded PDFs, the last summary, the question index, and recent chat messages ar
 
 ## Notes
 
-- Upload limit: 25 MB
+- Upload limit: 20 PDFs, 25 MB each
+- Preview and questions work on the selected PDF
+- Summaries can cover the selected PDF or all uploaded PDFs together
+- Q&A currently searches the selected PDF, not all uploaded files at once
+- Combined summaries can take longer because Gemini requests are paced for the free tier
 - Best results come from PDFs that already contain selectable text
 - Scanned image-only PDFs cannot be summarized or questioned yet
 - Free Gemini quotas can change; check your limits in AI Studio if you hit rate-limit errors

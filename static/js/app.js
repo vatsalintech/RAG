@@ -3,8 +3,10 @@
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdf.worker.min.js";
 
   const STORAGE_KEY = "pdf-summarizer-session";
+  const MAX_FILES = 20;
   const state = {
     document: null,
+    library: [],
     pdf: null,
     page: 1,
     length: "medium",
@@ -14,6 +16,7 @@
     polling: false,
     ragPolling: false,
     asking: false,
+    watchId: 0,
   };
 
   const els = {
@@ -22,8 +25,13 @@
     workspace: document.getElementById("workspace"),
     dropzone: document.getElementById("dropzone"),
     fileInput: document.getElementById("file-input"),
+    addFileInput: document.getElementById("add-file-input"),
     browseBtn: document.getElementById("browse-btn"),
+    addFilesBtn: document.getElementById("add-files-btn"),
     removeBtn: document.getElementById("remove-btn"),
+    clearBtn: document.getElementById("clear-btn"),
+    fileList: document.getElementById("file-list"),
+    docCount: document.getElementById("doc-count"),
     metaFilename: document.getElementById("meta-filename"),
     metaSize: document.getElementById("meta-size"),
     metaPages: document.getElementById("meta-pages"),
@@ -68,15 +76,23 @@
     return document.querySelector('input[name="scope"]:checked').value;
   }
 
+  function nextWatch() {
+    state.watchId += 1;
+    state.polling = false;
+    state.ragPolling = false;
+    return state.watchId;
+  }
+
   function saveSession() {
-    if (!state.document) {
+    if (!state.library.length) {
       localStorage.removeItem(STORAGE_KEY);
       return;
     }
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
-        id: state.document.id,
+        ids: state.library.map((item) => item.id),
+        id: state.document?.id || state.library[0].id,
         page: state.page,
         length: state.length,
         scope: currentScope(),
@@ -133,7 +149,7 @@
   function renderChat(history) {
     const items = history || [];
     if (!items.length) {
-      els.chatLog.innerHTML = '<p class="muted">Ask a question about the uploaded PDF.</p>';
+      els.chatLog.innerHTML = '<p class="muted">Ask a question about the selected PDF.</p>';
       return;
     }
     els.chatLog.innerHTML = items.map((item) => {
@@ -165,25 +181,53 @@
     setChatReady(false, "Preparing this document for questions…");
   }
 
+  function upsertLibrary(summary) {
+    const index = state.library.findIndex((item) => item.id === summary.id);
+    if (index >= 0) state.library[index] = { ...state.library[index], ...summary };
+    else state.library.push(summary);
+  }
+
+  function renderLibrary() {
+    els.docCount.textContent = `${state.library.length} / ${MAX_FILES}`;
+    els.addFilesBtn.disabled = state.library.length >= MAX_FILES;
+    els.fileList.innerHTML = "";
+    state.library.forEach((item) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "file-item" + (state.document?.id === item.id ? " active" : "");
+      const pageLabel = item.pageCount === 1 ? "1 page" : `${item.pageCount} pages`;
+      button.innerHTML = `${escapeHtml(item.filename)}<span>${pageLabel} · ${escapeHtml(item.sizeLabel)}</span>`;
+      button.addEventListener("click", () => {
+        if (state.document?.id !== item.id) selectDocument(item.id);
+      });
+      els.fileList.appendChild(button);
+    });
+  }
+
   async function waitForRag() {
     if (!state.document || state.ragPolling) return;
+    const watchId = state.watchId;
+    const docId = state.document.id;
     state.ragPolling = true;
     try {
-      while (state.document) {
-        const response = await fetch(`/api/documents/${state.document.id}`);
+      while (state.watchId === watchId && state.document?.id === docId) {
+        const response = await fetch(`/api/documents/${docId}`);
         const data = await parseJson(response);
+        if (state.watchId !== watchId || state.document?.id !== docId) return;
         state.document = data.document;
+        upsertLibrary(data.document);
         applyRagState(state.document);
         renderChat(state.document.chatHistory || []);
+        renderLibrary();
         if (state.document.ragStatus === "ready" || state.document.ragStatus === "error") {
           return;
         }
         await sleep(700);
       }
     } catch (error) {
-      setChatReady(false, error.message);
+      if (state.watchId === watchId) setChatReady(false, error.message);
     } finally {
-      state.ragPolling = false;
+      if (state.watchId === watchId) state.ragPolling = false;
     }
   }
 
@@ -299,10 +343,6 @@
     await renderPdfPage();
   }
 
-  async function loadPreview(file) {
-    await loadPreviewFromBlob(file);
-  }
-
   function applyLength(length) {
     state.length = length || "medium";
     document.querySelectorAll("#length-toggle button").forEach((item) => {
@@ -317,58 +357,156 @@
     els.pagePicker.classList.toggle("hidden", value !== "pages");
   }
 
-  async function uploadFile(file) {
-    hideBanner();
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      showBanner("Only PDF files are supported. Please upload a .pdf file.");
-      return;
+  function remainingSlots() {
+    return Math.max(MAX_FILES - state.library.length, 0);
+  }
+
+  function pdfFiles(fileList) {
+    return Array.from(fileList || []).filter((file) => file.name.toLowerCase().endsWith(".pdf"));
+  }
+
+  async function openDocument(docId, options = {}) {
+    const watchId = nextWatch();
+    const metaResponse = await fetch(`/api/documents/${docId}`);
+    const meta = await parseJson(metaResponse);
+    const fileResponse = await fetch(`/api/documents/${docId}/file`);
+    if (!fileResponse.ok) {
+      throw new Error("This document is no longer available. Please upload the PDF again.");
     }
+    const blob = await fileResponse.blob();
+    if (state.watchId !== watchId) return;
 
-    const form = new FormData();
-    form.append("file", file);
-
-    try {
-      const response = await fetch("/api/documents", { method: "POST", body: form });
-      const data = await parseJson(response);
-      if (state.document) {
-        await fetch(`/api/documents/${state.document.id}`, { method: "DELETE" }).catch(() => {});
-      }
-      state.document = data.document;
-      state.page = 1;
-      state.selectedPages = new Set([1]);
-      applyLength("medium");
-      applyScope("document");
-      resetResults();
-      renderMeta();
-      renderPagePicker();
-      showWorkspace();
-      applyRagState(state.document);
-      renderChat(state.document.chatHistory || []);
-      await loadPreview(file);
-      saveSession();
-      showBanner(`Loaded ${data.document.filename} · ${data.document.pageCount} pages`, true);
+    state.document = meta.document;
+    upsertLibrary(meta.document);
+    state.page = Math.min(Math.max(Number(options.page) || 1, 1), meta.document.pageCount);
+    state.selectedPages = new Set(options.selectedPages?.length ? options.selectedPages : [1]);
+    applyLength(options.length || "medium");
+    applyScope(options.scope || "document");
+    resetResults();
+    renderMeta();
+    renderPagePicker();
+    renderLibrary();
+    showWorkspace();
+    if ((options.scope || "document") === "all" && meta.document.libraryResult) {
+      renderResult(meta.document.libraryResult);
+    } else if (meta.document.lastResult) {
+      renderResult(meta.document.lastResult);
+    }
+    applyRagState(meta.document);
+    renderChat(meta.document.chatHistory || []);
+    if (meta.document.ragStatus !== "ready" && meta.document.ragStatus !== "error") {
       waitForRag();
+    }
+    const progress = meta.document.progress;
+    if (progress && progress.status === "error") {
+      showBanner(progress.error || progress.message || "The summary was interrupted. Please generate it again.");
+    }
+    try {
+      await loadPreviewFromBlob(blob);
+    } catch (previewError) {
+      showBanner(previewError.message);
+    }
+    if (progress && (progress.status === "running" || progress.status === "retrying")) {
+      hideBanner();
+      await waitForSummary();
+    }
+    saveSession();
+  }
+
+  async function selectDocument(docId) {
+    hideBanner();
+    try {
+      await openDocument(docId);
     } catch (error) {
       showBanner(error.message);
     }
   }
 
+  async function uploadFiles(fileList) {
+    hideBanner();
+    const files = pdfFiles(fileList);
+    if (!files.length) {
+      showBanner("Only PDF files are supported. Please upload .pdf files.");
+      return;
+    }
+
+    const remaining = remainingSlots();
+    if (remaining <= 0) {
+      showBanner("You can upload up to 20 PDFs. Remove a file before adding another.");
+      return;
+    }
+    if (files.length > remaining) {
+      showBanner(`You can upload up to 20 PDFs. You can add ${remaining} more file${remaining === 1 ? "" : "s"}.`);
+      return;
+    }
+
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+
+    try {
+      const response = await fetch("/api/documents", { method: "POST", body: form });
+      const data = await parseJson(response);
+      const created = data.documents || (data.document ? [data.document] : []);
+      state.library = data.library || state.library;
+      created.forEach((document) => upsertLibrary(document));
+      const firstId = created[0]?.id;
+      if (firstId) {
+        await openDocument(firstId);
+      } else {
+        renderLibrary();
+      }
+      const failed = (data.errors || []).map((item) => item.filename).filter(Boolean);
+      const loadedLabel = created.length === 1
+        ? `Loaded ${created[0].filename} · ${created[0].pageCount} pages`
+        : `Loaded ${created.length} PDFs`;
+      if (failed.length) {
+        showBanner(`${loadedLabel}. Could not add: ${failed.join(", ")}`);
+      } else {
+        showBanner(loadedLabel, true);
+      }
+    } catch (error) {
+      showBanner(error.message);
+    } finally {
+      els.fileInput.value = "";
+      els.addFileInput.value = "";
+    }
+  }
+
   async function removeDocument() {
     hideBanner();
-    if (state.document) {
-      await fetch(`/api/documents/${state.document.id}`, { method: "DELETE" }).catch(() => {});
+    if (!state.document) return;
+    const removedId = state.document.id;
+    await fetch(`/api/documents/${removedId}`, { method: "DELETE" }).catch(() => {});
+    state.library = state.library.filter((item) => item.id !== removedId);
+    if (!state.library.length) {
+      await resetWorkspace();
+      return;
     }
+    renderLibrary();
+    await selectDocument(state.library[0].id);
+  }
+
+  async function clearDocuments() {
+    hideBanner();
+    const ids = state.library.map((item) => item.id);
+    await Promise.all(ids.map((id) => fetch(`/api/documents/${id}`, { method: "DELETE" }).catch(() => {})));
+    await resetWorkspace();
+  }
+
+  async function resetWorkspace() {
+    nextWatch();
     state.document = null;
+    state.library = [];
     state.pdf = null;
     state.page = 1;
     state.selectedPages = new Set();
     resetResults();
     renderProgress(null);
     setBusy(false);
-    state.ragPolling = false;
     state.asking = false;
     els.fileInput.value = "";
+    els.addFileInput.value = "";
+    renderLibrary();
     saveSession();
     showEmpty();
   }
@@ -376,11 +514,13 @@
   function renderResult(result) {
     state.result = result;
     const scopeLabel =
-      result.scope === "document"
-        ? "entire document"
-        : result.scope === "page"
-          ? `page ${result.pages[0]}`
-          : `pages ${result.pages.join(", ")}`;
+      result.scope === "all"
+        ? "all uploaded PDFs"
+        : result.scope === "document"
+          ? "entire document"
+          : result.scope === "page"
+            ? `page ${result.pages[0]}`
+            : `pages ${result.pages.join(", ")}`;
     const engineLabel = result.engine === "gemini" ? "Gemini" : "local";
     const modeLabel =
       result.mode === "chunked"
@@ -411,12 +551,14 @@
   }
 
   async function waitForSummary() {
+    const watchId = state.watchId;
+    const docId = state.document?.id;
     state.polling = true;
     setBusy(true);
     const started = Date.now();
     try {
-      while (state.document && state.polling) {
-        const response = await fetch(`/api/documents/${state.document.id}/progress`);
+      while (state.watchId === watchId && state.document?.id === docId && state.polling) {
+        const response = await fetch(`/api/documents/${docId}/progress`);
         const data = await parseJson(response);
         const progress = data.progress || {};
         renderProgress(progress);
@@ -433,15 +575,17 @@
           renderProgress(null);
           return;
         }
-        if (Date.now() - started > 15 * 60 * 1000) {
+        if (Date.now() - started > 30 * 60 * 1000) {
           renderProgress(null);
           throw new Error("The summary was interrupted. Please generate it again.");
         }
         await sleep(450);
       }
     } finally {
-      state.polling = false;
-      setBusy(false);
+      if (state.watchId === watchId) {
+        state.polling = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -492,7 +636,9 @@
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      const stem = state.document.filename.replace(/\.pdf$/i, "");
+      const stem = state.result.scope === "all"
+        ? "all-pdfs"
+        : state.document.filename.replace(/\.pdf$/i, "");
       link.href = url;
       link.download = `${stem}-summary.${format}`;
       document.body.appendChild(link);
@@ -506,55 +652,41 @@
 
   async function restoreSession() {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    let saved;
-    try {
-      saved = JSON.parse(raw);
-    } catch (error) {
-      localStorage.removeItem(STORAGE_KEY);
-      return;
+    let saved = null;
+    if (raw) {
+      try {
+        saved = JSON.parse(raw);
+      } catch (error) {
+        localStorage.removeItem(STORAGE_KEY);
+      }
     }
-    if (!saved?.id) return;
 
     try {
-      const metaResponse = await fetch(`/api/documents/${saved.id}`);
-      const meta = await parseJson(metaResponse);
-      const fileResponse = await fetch(`/api/documents/${saved.id}/file`);
-      if (!fileResponse.ok) {
-        throw new Error("This document is no longer available. Please upload the PDF again.");
+      const listed = await parseJson(await fetch("/api/documents"));
+      const available = listed.documents || [];
+      if (!available.length) {
+        localStorage.removeItem(STORAGE_KEY);
+        return;
       }
-      const blob = await fileResponse.blob();
-      state.document = meta.document;
-      state.page = Math.min(Math.max(Number(saved.page) || 1, 1), meta.document.pageCount);
-      state.selectedPages = new Set(saved.selectedPages?.length ? saved.selectedPages : [1]);
-      applyLength(saved.length);
-      applyScope(saved.scope);
-      resetResults();
-      renderMeta();
-      renderPagePicker();
-      showWorkspace();
-      if (meta.document.lastResult) {
-        renderResult(meta.document.lastResult);
-      }
-      applyRagState(meta.document);
-      renderChat(meta.document.chatHistory || []);
-      if (meta.document.ragStatus !== "ready" && meta.document.ragStatus !== "error") {
-        waitForRag();
-      }
-      const progress = meta.document.progress;
-      if (progress && progress.status === "error") {
-        showBanner(progress.error || progress.message || "The summary was interrupted. Please generate it again.");
-      }
-      try {
-        await loadPreviewFromBlob(blob);
-      } catch (previewError) {
-        showBanner(previewError.message);
-      }
-      if (progress && (progress.status === "running" || progress.status === "retrying")) {
-        hideBanner();
-        await waitForSummary();
-      }
-      saveSession();
+      const savedIds = saved?.ids?.length ? saved.ids : (saved?.id ? [saved.id] : []);
+      const ordered = [];
+      savedIds.forEach((id) => {
+        const match = available.find((item) => item.id === id);
+        if (match) ordered.push(match);
+      });
+      available.forEach((item) => {
+        if (!ordered.some((entry) => entry.id === item.id)) ordered.push(item);
+      });
+      state.library = ordered.slice(0, MAX_FILES);
+      const activeId = (saved?.id && state.library.some((item) => item.id === saved.id))
+        ? saved.id
+        : state.library[0].id;
+      await openDocument(activeId, {
+        page: saved?.id === activeId ? saved.page : 1,
+        length: saved?.length,
+        scope: saved?.scope,
+        selectedPages: saved?.id === activeId ? saved.selectedPages : [1],
+      });
     } catch (error) {
       localStorage.removeItem(STORAGE_KEY);
       showEmpty();
@@ -573,7 +705,7 @@
         els.fileInput.click();
       }
     });
-    els.fileInput.addEventListener("change", () => uploadFile(els.fileInput.files[0]));
+    els.fileInput.addEventListener("change", () => uploadFiles(els.fileInput.files));
     ["dragenter", "dragover"].forEach((name) => {
       els.dropzone.addEventListener(name, (event) => {
         event.preventDefault();
@@ -587,13 +719,21 @@
       });
     });
     els.dropzone.addEventListener("drop", (event) => {
-      const file = event.dataTransfer.files[0];
-      uploadFile(file);
+      uploadFiles(event.dataTransfer.files);
     });
   }
 
   function bindWorkspace() {
+    els.addFilesBtn.addEventListener("click", () => {
+      if (state.library.length >= MAX_FILES) {
+        showBanner("You can upload up to 20 PDFs. Remove a file before adding another.");
+        return;
+      }
+      els.addFileInput.click();
+    });
+    els.addFileInput.addEventListener("change", () => uploadFiles(els.addFileInput.files));
     els.removeBtn.addEventListener("click", removeDocument);
+    els.clearBtn.addEventListener("click", clearDocuments);
     els.prevPage.addEventListener("click", () => goToPage(state.page - 1));
     els.nextPage.addEventListener("click", () => goToPage(state.page + 1));
     els.pageInput.addEventListener("change", () => goToPage(Number(els.pageInput.value) || 1));
@@ -610,6 +750,9 @@
     document.querySelectorAll('input[name="scope"]').forEach((input) => {
       input.addEventListener("change", () => {
         els.pagePicker.classList.toggle("hidden", currentScope() !== "pages");
+        if (currentScope() === "all" && state.document?.libraryResult) {
+          renderResult(state.document.libraryResult);
+        }
         saveSession();
       });
     });

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import uuid
@@ -17,25 +18,30 @@ from pdf_utils import PdfError, extract_document, human_size, validate_upload
 from storage import ACTIVE_PROGRESS, INTERRUPTED_MESSAGE
 from storage import cleanup_expired, delete_document as delete_stored_document
 from storage import interrupted_progress, load_all_documents, load_document
-from storage import save_document, save_index, save_meta
+from storage import save_document, save_index, save_meta, store_dir
 from cache import invalidate_query_cache, load_query_cache, save_query_cache
 from rag import RagError, ask_document, build_index
 from rag import _chat_model, _embed_model
 from security import SecurityError, redact_chat_history, redact_pages, redact_result
-from summarizer import SummarizerError, summarize_pages
+from summarizer import SummarizerError, summarize_library, summarize_pages
 
 
 load_dotenv()
 
+MAX_FILES = 20
+MAX_FILE_BYTES = 25 * 1024 * 1024
+
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = MAX_FILES * MAX_FILE_BYTES
 
 DOCUMENTS: Dict[str, Dict] = {}
 JOB_LOCKS: Dict[str, threading.Lock] = {}
 INDEX_LOCKS: Dict[str, threading.Lock] = {}
 VALID_LENGTHS = {"short", "medium", "detailed"}
-VALID_SCOPES = {"document", "page", "pages"}
+VALID_SCOPES = {"document", "page", "pages", "all"}
 STORE_LOCK = threading.Lock()
+LIBRARY_LOCK = threading.Lock()
+LIBRARY_RESULT: Dict | None = None
 
 
 def error_response(message: str, status_code: int = 400):
@@ -72,6 +78,8 @@ def _index_lock_for(doc_id: str) -> threading.Lock:
 
 def cleanup_store() -> None:
     keep_ids = {doc_id for doc_id in list(DOCUMENTS) if _job_is_active(doc_id)}
+    if LIBRARY_LOCK.locked():
+        keep_ids.update(DOCUMENTS)
     cleanup_expired(keep_ids=keep_ids)
     for doc_id in list(DOCUMENTS):
         if doc_id not in keep_ids and not (document_dir_exists(doc_id)):
@@ -91,6 +99,7 @@ def load_persisted_documents() -> None:
         if document.get("ragStatus") == "indexing":
             document["ragStatus"] = "pending"
     DOCUMENTS.update(loaded)
+    load_library_result()
     for document in list(DOCUMENTS.values()):
         ensure_index(document)
 
@@ -138,6 +147,20 @@ def _public_progress(progress: Dict | None) -> Dict | None:
     return cleaned
 
 
+def document_summary(document: Dict) -> Dict:
+    return {
+        "id": document["id"],
+        "filename": document["filename"],
+        "sizeBytes": document["sizeBytes"],
+        "sizeLabel": document["sizeLabel"],
+        "pageCount": document["pageCount"],
+        "uploadedAt": document["uploadedAt"],
+        "totalWords": document["totalWords"],
+        "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
+        "ragError": document.get("ragError"),
+    }
+
+
 def public_document(document: Dict) -> Dict:
     return {
         "id": document["id"],
@@ -153,6 +176,7 @@ def public_document(document: Dict) -> Dict:
         "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
         "ragError": document.get("ragError"),
         "chatHistory": redact_chat_history(document.get("chatHistory") or []),
+        "libraryResult": redact_result(LIBRARY_RESULT),
     }
 
 
@@ -161,7 +185,10 @@ def resolve_pages(document: Dict, payload: Dict) -> List[int]:
     page_count = document["pageCount"]
 
     if scope not in VALID_SCOPES:
-        raise PdfError("Choose a valid summary scope: entire document, one page, or selected pages.")
+        raise PdfError("Choose a valid summary scope: entire document, one page, selected pages, or all uploaded PDFs.")
+
+    if scope == "all":
+        return []
 
     if scope == "document":
         return list(range(1, page_count + 1))
@@ -250,6 +277,35 @@ def ensure_index(document: Dict) -> None:
     thread.start()
 
 
+def _library_summary_path():
+    return store_dir() / "library-summary.json"
+
+
+def load_library_result() -> None:
+    global LIBRARY_RESULT
+    path = _library_summary_path()
+    if not path.is_file():
+        LIBRARY_RESULT = None
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        LIBRARY_RESULT = None
+        return
+    LIBRARY_RESULT = data if isinstance(data, dict) and data.get("summary") else None
+
+
+def save_library_result(result: Dict | None) -> None:
+    global LIBRARY_RESULT
+    LIBRARY_RESULT = result
+    path = _library_summary_path()
+    if not result:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, ensure_ascii=True, indent=2), encoding="utf-8")
+
+
 def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> None:
     document = get_document(doc_id)
 
@@ -257,7 +313,11 @@ def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> 
         _set_progress(document, update)
 
     try:
-        result = summarize_pages(document["pages"], pages, length=length, progress=progress)
+        if scope == "all":
+            documents = _current_documents()
+            result = summarize_library(documents, length=length, progress=progress)
+        else:
+            result = summarize_pages(document["pages"], pages, length=length, progress=progress)
         if not result["summary"]:
             raise PdfError("Not enough readable text was found to build a summary.")
         payload_out = {
@@ -267,6 +327,8 @@ def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> 
             **result,
         }
         document["lastResult"] = payload_out
+        if scope == "all":
+            save_library_result(payload_out)
         document["lastAccessedAt"] = _now()
         persist_meta(document)
         _set_progress(
@@ -302,32 +364,28 @@ def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> 
         )
 
 
-@app.errorhandler(413)
-def too_large(_error):
-    return error_response("This PDF is larger than 25 MB. Please upload a smaller file.", 413)
-
-
-@app.route("/")
-def index():
-    return render_template("index.html")
-
-
-@app.route("/api/documents", methods=["POST"])
-def upload_document():
-    uploaded = request.files.get("file")
-    if uploaded is None:
-        return error_response("Please choose a PDF file to upload.")
-
-    filename = os.path.basename(uploaded.filename or "")
-    data = uploaded.read()
-    try:
-        validate_upload(filename, data)
-        page_count, pages = extract_document(data)
-    except PdfError as exc:
-        return error_response(exc.message, exc.status_code)
-
+def _current_documents() -> List[Dict]:
     cleanup_store()
+    documents = list(DOCUMENTS.values())
+    documents.sort(key=lambda item: item.get("uploadedAt") or "")
+    return documents
 
+
+def _collect_uploads():
+    uploads = []
+    seen = set()
+    for key in ("files", "file"):
+        for uploaded in request.files.getlist(key):
+            marker = id(uploaded)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            uploads.append(uploaded)
+    return uploads
+
+
+def _create_document(filename: str, data: bytes) -> Dict:
+    page_count, pages = extract_document(data)
     doc_id = uuid.uuid4().hex
     uploaded_at = _now()
     document = {
@@ -350,7 +408,85 @@ def upload_document():
     }
     persist_document(document, write_pdf=True)
     ensure_index(document)
-    return jsonify({"ok": True, "document": public_document(document)})
+    return document
+
+
+@app.errorhandler(413)
+def too_large(_error):
+    return error_response(
+        "This upload is too large. Each PDF can be up to 25 MB, and you can upload up to 20 files.",
+        413,
+    )
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/api/documents", methods=["GET"])
+def list_documents():
+    documents = _current_documents()
+    return jsonify(
+        {
+            "ok": True,
+            "documents": [document_summary(document) for document in documents],
+            "count": len(documents),
+            "maxFiles": MAX_FILES,
+            "remaining": max(MAX_FILES - len(documents), 0),
+        }
+    )
+
+
+@app.route("/api/documents", methods=["POST"])
+def upload_document():
+    uploads = _collect_uploads()
+    if not uploads:
+        return error_response("Please choose at least one PDF file to upload.")
+
+    current = _current_documents()
+    remaining = MAX_FILES - len(current)
+    if remaining <= 0:
+        return error_response("You can upload up to 20 PDFs. Remove a file before adding another.")
+    if len(uploads) > remaining:
+        return error_response(
+            f"You can upload up to 20 PDFs. You can add {remaining} more file{'s' if remaining != 1 else ''}."
+        )
+
+    created = []
+    errors = []
+    for uploaded in uploads:
+        filename = os.path.basename(uploaded.filename or "")
+        data = uploaded.read()
+        try:
+            validate_upload(filename, data)
+            created.append(_create_document(filename, data))
+        except PdfError as exc:
+            errors.append(
+                {
+                    "filename": filename or "untitled",
+                    "error": exc.message,
+                    "status_code": exc.status_code,
+                }
+            )
+
+    if not created:
+        first = errors[0] if errors else {"error": "Please choose at least one PDF file to upload.", "status_code": 400}
+        return error_response(first["error"], first.get("status_code") or 400)
+
+    documents = _current_documents()
+    return jsonify(
+        {
+            "ok": True,
+            "document": public_document(created[0]),
+            "documents": [public_document(document) for document in created],
+            "library": [document_summary(document) for document in documents],
+            "errors": errors,
+            "count": len(documents),
+            "maxFiles": MAX_FILES,
+            "remaining": max(MAX_FILES - len(documents), 0),
+        }
+    )
 
 
 @app.route("/api/documents/<doc_id>", methods=["GET"])
@@ -395,6 +531,7 @@ def delete_document(doc_id: str):
 def summarize_document(doc_id: str):
     lock = None
     acquired = False
+    library_acquired = False
     try:
         document = get_document(doc_id)
         payload = request.get_json(silent=True) or {}
@@ -403,8 +540,17 @@ def summarize_document(doc_id: str):
             raise PdfError("Choose a short, medium, or detailed summary.")
         pages = resolve_pages(document, payload)
         scope = payload.get("scope", "document")
+        if scope == "all" and not _current_documents():
+            raise PdfError("Upload at least one PDF before summarizing all documents.")
+        if scope == "all":
+            if not LIBRARY_LOCK.acquire(blocking=False):
+                return error_response("A summary of all uploaded PDFs is already being generated.", 409)
+            library_acquired = True
         lock = _lock_for(doc_id)
         if not lock.acquire(blocking=False):
+            if library_acquired:
+                LIBRARY_LOCK.release()
+                library_acquired = False
             return error_response("A summary is already being generated for this document.", 409)
         acquired = True
 
@@ -427,10 +573,13 @@ def summarize_document(doc_id: str):
                 _run_summary_job(doc_id, pages, length, scope)
             finally:
                 lock.release()
+                if scope == "all" and LIBRARY_LOCK.locked():
+                    LIBRARY_LOCK.release()
 
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         acquired = False
+        library_acquired = False
         return jsonify({"ok": True, "started": True, "progress": _public_progress(document.get("progress"))})
     except SummarizerError as exc:
         return error_response(exc.message, exc.status_code)
@@ -439,6 +588,8 @@ def summarize_document(doc_id: str):
     finally:
         if acquired and lock is not None:
             lock.release()
+        if library_acquired and LIBRARY_LOCK.locked():
+            LIBRARY_LOCK.release()
 
 
 @app.route("/api/documents/<doc_id>/progress", methods=["GET"])
@@ -471,7 +622,7 @@ def export_summary(doc_id: str):
         result = redact_result(document.get("lastResult"))
         if not result:
             raise PdfError("Generate a summary before exporting.")
-        stem = os.path.splitext(document["filename"])[0]
+        stem = "all-pdfs" if result.get("scope") == "all" else os.path.splitext(document["filename"])[0]
         if fmt == "pdf":
             body = build_export_pdf(document, result)
             return send_file(
