@@ -23,6 +23,7 @@ Requires **Python 3.12**.
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
 - Ask questions about the uploaded PDF and see the pages used for the answer
+- Reuse cached answers, retrievals, and embeddings for repeated or similar questions
 - Block common prompt-injection and jailbreak questions
 - Scan retrieved PDF excerpts for hidden instruction-like text
 - Filter generated answers and summaries, and redact credential-like secrets
@@ -86,6 +87,8 @@ Default model: `gemini-3.5-flash-lite` because it has a stronger free-tier daily
 4. Ask Gemini to answer only from those excerpts and return the page numbers used
 
 This is a light RAG setup. It does not install a local embedding model or a separate vector database.
+
+Repeated questions reuse saved answers. Similar questions can reuse an earlier answer or retrieved excerpts. Embeddings are stored so the same text is not embedded twice. A document's question cache is cleared when that PDF is removed, expires, or is reindexed.
 
 ## Safety checks
 

@@ -12,6 +12,14 @@ from typing import Dict, List, Optional, Sequence
 from google import genai
 from google.genai import types
 
+from cache import (
+    flush_embedding_cache,
+    get_cached_embedding,
+    lookup_cached_answer,
+    lookup_cached_retrieval,
+    store_cached_embedding,
+    store_query_cache_entry,
+)
 from security import (
     SecurityError,
     fence_untrusted_block,
@@ -145,26 +153,44 @@ def _embedding_values(item) -> List[float]:
 def embed_texts(texts: Sequence[str], *, task_type: str) -> List[List[float]]:
     if not texts:
         return []
-    client = _get_client()
-    vectors: List[List[float]] = []
-    for start in range(0, len(texts), EMBED_BATCH_SIZE):
-        batch = list(texts[start : start + EMBED_BATCH_SIZE])
+    model = _embed_model()
+    vectors: List[Optional[List[float]]] = [None] * len(texts)
+    missing_indexes = []
+    missing_texts = []
+    for index, text in enumerate(texts):
+        cached = get_cached_embedding(model, task_type, text)
+        if cached:
+            vectors[index] = cached
+        else:
+            missing_indexes.append(index)
+            missing_texts.append(text)
 
-        def call(current=batch):
-            return client.models.embed_content(
-                model=_embed_model(),
-                contents=current,
-                config=types.EmbedContentConfig(task_type=task_type),
-            )
+    if missing_texts:
+        client = _get_client()
+        fresh: List[List[float]] = []
+        for start in range(0, len(missing_texts), EMBED_BATCH_SIZE):
+            batch = missing_texts[start : start + EMBED_BATCH_SIZE]
 
-        response = _with_retries(call, "create embeddings")
-        embeddings = getattr(response, "embeddings", None) or []
-        if len(embeddings) != len(batch):
-            raise RagError("Gemini returned an unexpected number of embeddings.")
-        vectors.extend(_embedding_values(item) for item in embeddings)
-        if start + EMBED_BATCH_SIZE < len(texts):
-            time.sleep(0.4)
-    return vectors
+            def call(current=batch):
+                return client.models.embed_content(
+                    model=model,
+                    contents=current,
+                    config=types.EmbedContentConfig(task_type=task_type),
+                )
+
+            response = _with_retries(call, "create embeddings")
+            embeddings = getattr(response, "embeddings", None) or []
+            if len(embeddings) != len(batch):
+                raise RagError("Gemini returned an unexpected number of embeddings.")
+            fresh.extend(_embedding_values(item) for item in embeddings)
+            if start + EMBED_BATCH_SIZE < len(missing_texts):
+                time.sleep(0.4)
+        for text, vector, index in zip(missing_texts, fresh, missing_indexes):
+            store_cached_embedding(model, task_type, text, vector, persist=False)
+            vectors[index] = vector
+        flush_embedding_cache()
+
+    return [vector or [] for vector in vectors]
 
 
 def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
@@ -178,12 +204,16 @@ def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
     return dot / (left_norm * right_norm)
 
 
-def retrieve_chunks(index: Dict, question: str, top_k: int = TOP_K) -> List[Dict]:
+def retrieve_chunks(
+    index: Dict,
+    question: str,
+    top_k: int = TOP_K,
+    query_vector: Optional[Sequence[float]] = None,
+) -> List[Dict]:
     chunks = index.get("chunks") or []
     if not chunks:
         raise RagError("This document is not ready for questions yet.")
-    query_vectors = embed_texts([question], task_type="RETRIEVAL_QUERY")
-    query = query_vectors[0]
+    query = list(query_vector) if query_vector is not None else embed_texts([question], task_type="RETRIEVAL_QUERY")[0]
     ranked = []
     for chunk in chunks:
         score = cosine_similarity(query, chunk.get("embedding") or [])
@@ -292,7 +322,40 @@ def build_index(pages: Sequence[Dict]) -> Dict:
     }
 
 
-def ask_document(index: Dict, question: str) -> Dict:
+def _finalize_answer(cleaned: str, chunks: Sequence[Dict]) -> Dict:
+    scanned = scan_retrieved_chunks(chunks)
+    try:
+        result = answer_question(cleaned, scanned)
+        result["answer"] = filter_generated_text(result["answer"])
+    except SecurityError as exc:
+        raise RagError(exc.message, exc.status_code) from exc
+    result["sources"] = [
+        {
+            "page": chunk["page"],
+            "snippet": redact_secrets(chunk["text"][:220].strip()),
+        }
+        for chunk in scanned
+    ]
+    if any(chunk.get("securityFlags") for chunk in scanned):
+        result["security"] = {"retrievedInjection": True}
+    return result, scanned
+
+
+def _reuse_cached_result(cached: Dict) -> Dict:
+    result = dict(cached.get("result") or {})
+    result["answer"] = filter_generated_text(str(result.get("answer") or ""))
+    result["sources"] = [
+        {
+            "page": source.get("page"),
+            "snippet": redact_secrets(str(source.get("snippet") or "")),
+        }
+        for source in result.get("sources") or []
+    ]
+    result["cacheHit"] = cached.get("hit")
+    return result
+
+
+def ask_document(index: Dict, question: str, cache: Optional[Dict] = None) -> Dict:
     cleaned = (question or "").strip()
     if not cleaned:
         raise RagError("Ask a question about this PDF.")
@@ -302,19 +365,35 @@ def ask_document(index: Dict, question: str) -> Dict:
         inspect_user_query(cleaned)
     except SecurityError as exc:
         raise RagError(exc.message, exc.status_code) from exc
-    chunks = scan_retrieved_chunks(retrieve_chunks(index, cleaned))
+
     try:
-        result = answer_question(cleaned, chunks)
-        result["answer"] = filter_generated_text(result["answer"])
+        if cache is not None:
+            exact = lookup_cached_answer(cache, cleaned, None, cosine_similarity)
+            if exact and exact.get("hit") == "exact":
+                return _reuse_cached_result(exact)
+
+        if cache is not None:
+            query_vector = embed_texts([cleaned], task_type="RETRIEVAL_QUERY")[0]
+            semantic = lookup_cached_answer(cache, cleaned, query_vector, cosine_similarity)
+            if semantic:
+                result = _reuse_cached_result(semantic)
+                store_query_cache_entry(
+                    cache,
+                    cleaned,
+                    query_vector,
+                    result,
+                    semantic.get("chunks") or [],
+                )
+                return result
+            cached_chunks = lookup_cached_retrieval(cache, cleaned, query_vector, cosine_similarity)
+            chunks = cached_chunks or retrieve_chunks(index, cleaned, query_vector=query_vector)
+        else:
+            query_vector = None
+            chunks = retrieve_chunks(index, cleaned)
+
+        result, scanned = _finalize_answer(cleaned, chunks)
+        if cache is not None and query_vector is not None:
+            store_query_cache_entry(cache, cleaned, query_vector, result, scanned)
+        return result
     except SecurityError as exc:
         raise RagError(exc.message, exc.status_code) from exc
-    result["sources"] = [
-        {
-            "page": chunk["page"],
-            "snippet": redact_secrets(chunk["text"][:220].strip()),
-        }
-        for chunk in chunks
-    ]
-    if any(chunk.get("securityFlags") for chunk in chunks):
-        result["security"] = {"retrievedInjection": True}
-    return result
