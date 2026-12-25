@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Summarizer</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">PS</span>
+      <div>
+        <h1>PDF Summarizer</h1>
+        <p>Upload, preview, extract, and summarize in one place.</p>
+      </div>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden" role="alert"></div>
+
+  <main>
+    <section id="empty-state" class="empty-state">
+      <div
+        id="dropzone"
+        class="dropzone"
+        tabindex="0"
+        role="button"
+        aria-label="Upload a PDF"
+      >
+        <input id="file-input" type="file" accept="application/pdf,.pdf" hidden />
+        <div class="dropzone-icon">PDF</div>
+        <h2>Drop a PDF here</h2>
+        <p>or click to choose a file from your computer</p>
+        <button type="button" class="btn primary" id="browse-btn">Choose PDF</button>
+        <p class="hint">PDF only · up to 25 MB · text-based files work best</p>
+      </div>
+      <div class="feature-grid">
+        <article>
+          <h3>Preview and pages</h3>
+          <p>See the file, check its size and page count, and move through every page.</p>
+        </article>
+        <article>
+          <h3>Three summary lengths</h3>
+          <p>Gemini writes short, medium, or detailed summaries of a page, a selection, or the whole file.</p>
+        </article>
+        <article>
+          <h3>Takeaways and export</h3>
+          <p>Keep the important points, then download the result as text or PDF.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="workspace" class="workspace hidden">
+      <aside class="sidebar">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Document</h2>
+            <button type="button" class="btn ghost" id="remove-btn">Remove</button>
+          </div>
+          <dl class="meta">
+            <div>
+              <dt>Filename</dt>
+              <dd id="meta-filename">—</dd>
+            </div>
+            <div>
+              <dt>File size</dt>
+              <dd id="meta-size">—</dd>
+            </div>
+            <div>
+              <dt>Pages</dt>
+              <dd id="meta-pages">—</dd>
+            </div>
+            <div>
+              <dt>Extracted words</dt>
+              <dd id="meta-words">—</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="panel">
+          <h2>Summarize</h2>
+          <fieldset>
+            <legend>Scope</legend>
+            <label class="choice"><input type="radio" name="scope" value="document" checked /> Entire document</label>
+            <label class="choice"><input type="radio" name="scope" value="page" /> Current page</label>
+            <label class="choice"><input type="radio" name="scope" value="pages" /> Selected pages</label>
+          </fieldset>
+          <div id="page-picker" class="page-picker hidden"></div>
+          <fieldset>
+            <legend>Length</legend>
+            <div class="segmented" id="length-toggle">
+              <button type="button" data-length="short">Short</button>
+              <button type="button" data-length="medium" class="active">Medium</button>
+              <button type="button" data-length="detailed">Detailed</button>
+            </div>
+          </fieldset>
+          <button type="button" class="btn primary block" id="summarize-btn">Generate summary</button>
+          <div id="progress-wrap" class="progress-wrap hidden" aria-live="polite">
+            <p id="progress-text">Starting summary…</p>
+            <div class="progress-bar">
+              <div id="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <section class="viewer-panel panel">
+        <div class="panel-head">
+          <h2>Preview</h2>
+          <div class="pager">
+            <button type="button" class="btn ghost" id="prev-page">Previous</button>
+            <label>
+              Page
+              <input id="page-input" type="number" min="1" value="1" />
+              <span id="page-total">/ 1</span>
+            </label>
+            <button type="button" class="btn ghost" id="next-page">Next</button>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="pdf-canvas"></canvas>
+        </div>
+        <details class="extracted">
+          <summary>Extracted text for this page</summary>
+          <pre id="page-text">No text extracted.</pre>
+        </details>
+      </section>
+
+      <section class="results-panel panel">
+        <div class="panel-head">
+          <h2>Summary</h2>
+          <div class="export-actions">
+            <button type="button" class="btn ghost" id="copy-btn" disabled>Copy</button>
+            <button type="button" class="btn ghost" id="export-txt" disabled>Download TXT</button>
+            <button type="button" class="btn ghost" id="export-pdf" disabled>Export as PDF</button>
+          </div>
+        </div>
+        <p id="result-meta" class="muted">Generate a summary to see results here.</p>
+        <article id="summary-text" class="summary-text"></article>
+        <div id="takeaways-block" class="hidden">
+          <h3>Important takeaways</h3>
+          <ul id="takeaways"></ul>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/static/vendor/pdf.min.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

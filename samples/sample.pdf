@@ -1,0 +1,179 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 511 >>
+stream
+BT
+/F1 16 Tf
+50 740 Td
+(PDF Summarizer Sample Document) Tj
+0 -12 Td
+0 -24 Td
+(This sample file is used to test upload, preview, extraction, and) Tj
+0 -24 Td
+(summarization.) Tj
+0 -12 Td
+0 -24 Td
+(Machine learning projects often begin with messy source documents.) Tj
+0 -12 Td
+0 -24 Td
+(A reliable first step is to confirm that the file is a real PDF and that text) Tj
+0 -24 Td
+(can be extracted.) Tj
+0 -12 Td
+0 -24 Td
+(If a file is corrupted, the application should reject it with a clear error.) Tj
+0 -12 Td
+ET
+endstream
+endobj
+3 0 obj
+<< /Length 476 >>
+stream
+BT
+/F1 16 Tf
+50 740 Td
+(Upload and Preview) Tj
+0 -12 Td
+0 -24 Td
+(The user can upload a PDF from a computer and inspect it inside the) Tj
+0 -24 Td
+(application.) Tj
+0 -12 Td
+0 -24 Td
+(The interface shows the filename, file size, and total page count.) Tj
+0 -12 Td
+0 -24 Td
+(Page controls make it possible to move forward and backward through the) Tj
+0 -24 Td
+(document.) Tj
+0 -12 Td
+0 -24 Td
+(The uploaded file can be removed when the user wants to start over.) Tj
+0 -12 Td
+ET
+endstream
+endobj
+4 0 obj
+<< /Length 469 >>
+stream
+BT
+/F1 16 Tf
+50 740 Td
+(Summarization Goals) Tj
+0 -12 Td
+0 -24 Td
+(The system can generate a short summary, a medium-length summary, or a) Tj
+0 -24 Td
+(detailed summary.) Tj
+0 -12 Td
+0 -24 Td
+(A short summary is useful when the reader only needs the main idea.) Tj
+0 -12 Td
+0 -24 Td
+(A medium summary keeps the central argument and a few supporting points.) Tj
+0 -12 Td
+0 -24 Td
+(A detailed summary preserves more of the original structure and evidence.) Tj
+0 -12 Td
+ET
+endstream
+endobj
+5 0 obj
+<< /Length 451 >>
+stream
+BT
+/F1 16 Tf
+50 740 Td
+(Page Selection) Tj
+0 -12 Td
+0 -24 Td
+(Sometimes only one section matters, so the user can summarize a specific page.) Tj
+0 -12 Td
+0 -24 Td
+(The user can also select several pages and ignore the rest of the document.) Tj
+0 -12 Td
+0 -24 Td
+(Entire-document summarization is useful for reports, papers, and long notes.) Tj
+0 -12 Td
+0 -24 Td
+(Important takeaways help the reader remember the key facts after export.) Tj
+0 -12 Td
+ET
+endstream
+endobj
+6 0 obj
+<< /Length 587 >>
+stream
+BT
+/F1 16 Tf
+50 740 Td
+(Results from a Small Study) Tj
+0 -12 Td
+0 -24 Td
+(In a classroom trial with 42 students, average reading time fell by 37% after) Tj
+0 -24 Td
+(summaries were introduced.) Tj
+0 -12 Td
+0 -24 Td
+(The same trial found that 18 students preferred a medium summary for exam) Tj
+0 -24 Td
+(revision.) Tj
+0 -12 Td
+0 -24 Td
+(Exporting the notes as Markdown made it easier to paste results into a project) Tj
+0 -24 Td
+(report in 2026.) Tj
+0 -12 Td
+0 -24 Td
+(These figures are included so the extractor can surface numbers, percentages,) Tj
+0 -24 Td
+(and dates.) Tj
+0 -12 Td
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 612 792] /Contents 2 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+8 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+9 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+10 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+11 0 obj
+<< /Type /Page /Parent 12 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+12 0 obj
+<< /Type /Pages /Kids [7 0 R 8 0 R 9 0 R 10 0 R 11 0 R] /Count 5 >>
+endobj
+13 0 obj
+<< /Type /Catalog /Pages 12 0 R >>
+endobj
+xref
+0 14
+0000000000 65535 f 
+0000000009 00000 n 
+0000000079 00000 n 
+0000000641 00000 n 
+0000001168 00000 n 
+0000001688 00000 n 
+0000002190 00000 n 
+0000002828 00000 n 
+0000002955 00000 n 
+0000003082 00000 n 
+0000003209 00000 n 
+0000003337 00000 n 
+0000003465 00000 n 
+0000003549 00000 n 
+trailer
+<< /Size 14 /Root 13 0 R >>
+startxref
+3600
+%%EOF

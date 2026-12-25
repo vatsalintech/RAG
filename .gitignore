@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+uploads/*
+!uploads/.gitkeep
+.env
+*.log
+.pytest_cache/
+.python-version.bak
+
