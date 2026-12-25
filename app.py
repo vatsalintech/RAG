@@ -19,6 +19,7 @@ from storage import cleanup_expired, delete_document as delete_stored_document
 from storage import interrupted_progress, load_all_documents, load_document
 from storage import save_document, save_index, save_meta
 from rag import RagError, ask_document, build_index
+from security import SecurityError, redact_chat_history, redact_pages, redact_result
 from summarizer import SummarizerError, summarize_pages
 
 
@@ -126,6 +127,15 @@ def touch_document(document: Dict) -> None:
     persist_meta(document)
 
 
+def _public_progress(progress: Dict | None) -> Dict | None:
+    if not progress:
+        return progress
+    cleaned = dict(progress)
+    if cleaned.get("result"):
+        cleaned["result"] = redact_result(cleaned["result"])
+    return cleaned
+
+
 def public_document(document: Dict) -> Dict:
     return {
         "id": document["id"],
@@ -133,14 +143,14 @@ def public_document(document: Dict) -> Dict:
         "sizeBytes": document["sizeBytes"],
         "sizeLabel": document["sizeLabel"],
         "pageCount": document["pageCount"],
-        "pages": document["pages"],
+        "pages": redact_pages(document["pages"]),
         "uploadedAt": document["uploadedAt"],
         "totalWords": document["totalWords"],
-        "lastResult": document.get("lastResult"),
-        "progress": document.get("progress"),
+        "lastResult": redact_result(document.get("lastResult")),
+        "progress": _public_progress(document.get("progress")),
         "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
         "ragError": document.get("ragError"),
-        "chatHistory": document.get("chatHistory") or [],
+        "chatHistory": redact_chat_history(document.get("chatHistory") or []),
     }
 
 
@@ -418,7 +428,7 @@ def summarize_document(doc_id: str):
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         acquired = False
-        return jsonify({"ok": True, "started": True, "progress": document.get("progress")})
+        return jsonify({"ok": True, "started": True, "progress": _public_progress(document.get("progress"))})
     except SummarizerError as exc:
         return error_response(exc.message, exc.status_code)
     except PdfError as exc:
@@ -444,7 +454,7 @@ def summary_progress(doc_id: str):
     }
     if progress.get("status") == "error" and progress.get("error") == INTERRUPTED_MESSAGE:
         document["progress"] = progress
-    return jsonify({"ok": True, "progress": progress})
+    return jsonify({"ok": True, "progress": _public_progress(progress)})
 
 
 @app.route("/api/documents/<doc_id>/export", methods=["POST"])
@@ -455,7 +465,7 @@ def export_summary(doc_id: str):
         fmt = (payload.get("format") or "txt").lower()
         if fmt not in {"txt", "pdf"}:
             raise PdfError("Export format must be txt or pdf.")
-        result = document.get("lastResult")
+        result = redact_result(document.get("lastResult"))
         if not result:
             raise PdfError("Generate a summary before exporting.")
         stem = os.path.splitext(document["filename"])[0]
@@ -503,8 +513,14 @@ def ask_document_route(doc_id: str):
         document["chatHistory"] = history[-20:]
         document["lastAccessedAt"] = _now()
         persist_meta(document)
-        return jsonify({"ok": True, "result": result, "chatHistory": document["chatHistory"]})
-    except RagError as exc:
+        return jsonify(
+            {
+                "ok": True,
+                "result": result,
+                "chatHistory": redact_chat_history(document["chatHistory"]),
+            }
+        )
+    except (RagError, SecurityError) as exc:
         return error_response(exc.message, exc.status_code)
     except PdfError as exc:
         return error_response(exc.message, exc.status_code)

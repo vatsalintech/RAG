@@ -44,3 +44,29 @@ def test_ask_document_returns_grounded_answer(monkeypatch):
     assert "37%" in result["answer"]
     assert result["pages"] == [5]
     assert result["sources"][0]["page"] == 5
+
+
+def test_ask_document_redacts_secrets_from_answers_and_sources(monkeypatch):
+    monkeypatch.setattr(
+        rag,
+        "retrieve_chunks",
+        lambda index, question, top_k=4: [
+            {
+                "page": 2,
+                "text": "Internal access uses api_key=super-secret-value for the trial.",
+                "score": 0.88,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        rag,
+        "answer_question",
+        lambda question, chunks: {
+            "answer": "The trial key is api_key=super-secret-value.",
+            "pages": [2],
+        },
+    )
+    result = ask_document({"chunks": [{"page": 2, "text": "x", "embedding": [1.0]}]}, "What key is used?")
+    assert "super-secret-value" not in result["answer"]
+    assert "super-secret-value" not in result["sources"][0]["snippet"]
+    assert "[REDACTED SECRET]" in result["answer"]

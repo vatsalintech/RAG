@@ -15,6 +15,15 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence
 from google import genai
 from google.genai import types
 
+from security import (
+    SecurityError,
+    fence_untrusted_block,
+    filter_generated_list,
+    filter_generated_text,
+    redact_secrets,
+    untrusted_data_rules,
+)
+
 
 LENGTH_PROFILES = {
     "short": {
@@ -147,7 +156,7 @@ def _chunk_pages(pages: Sequence[Dict], target_chars: int = CHUNK_TARGET_CHARS) 
         if current_parts and current_chars + page_chars > target_chars:
             flush()
         current_pages.append(page["page"])
-        current_parts.append(f"[Page {page['page']}]\n{text}")
+        current_parts.append(f"[Page {page['page']}]\n{redact_secrets(text)}")
         current_chars += page_chars
         if page_chars >= target_chars:
             flush()
@@ -286,8 +295,9 @@ def _summarize_chunk(
         "Write a clear, connected paragraph summary of this section only.\n"
         "Aim for about 90 to 140 words.\n"
         "Capture the main idea and important facts. Do not invent details.\n"
-        "Return plain text only, with no headings or bullet points.\n\n"
-        f"SECTION TEXT:\n{text}"
+        "Return plain text only, with no headings or bullet points.\n"
+        f"{untrusted_data_rules()}\n"
+        f"{fence_untrusted_block('SECTION TEXT', redact_secrets(text))}"
     )
     return _call_gemini(
         prompt,
@@ -308,6 +318,7 @@ def _final_summary_from_text(text: str, length: str, progress: ProgressFn = None
         "Write an abstractive summary in your own words as connected prose.\n"
         "Do not copy disconnected sentences from the source.\n"
         "Do not invent facts that are not supported by the source.\n"
+        f"{untrusted_data_rules()}"
         f"Also extract exactly {takeaway_count} important takeaways.\n"
         "Return JSON with this exact shape:\n"
         "{\n"
@@ -315,7 +326,7 @@ def _final_summary_from_text(text: str, length: str, progress: ProgressFn = None
         '  "summary": "connected prose summary that matches the requested length",\n'
         '  "takeaways": ["important point 1", "important point 2"]\n'
         "}\n\n"
-        f"SOURCE TEXT:\n{text}"
+        f"{fence_untrusted_block('SOURCE TEXT', redact_secrets(text))}"
     )
     raw = _call_gemini(
         prompt,
@@ -327,9 +338,14 @@ def _final_summary_from_text(text: str, length: str, progress: ProgressFn = None
     summary = str(data.get("summary") or "").strip()
     if not summary:
         raise SummarizerError("Gemini did not return a usable summary.")
+    try:
+        summary = filter_generated_text(summary)
+        takeaways = filter_generated_list(_normalize_list(data.get("takeaways"), takeaway_count))
+    except SecurityError as exc:
+        raise SummarizerError(exc.message, exc.status_code) from exc
     return {
         "summary": summary,
-        "takeaways": _normalize_list(data.get("takeaways"), takeaway_count),
+        "takeaways": takeaways,
         "wordCountGenerated": _word_count(summary),
     }
 
@@ -371,7 +387,12 @@ def summarize_pages(
                     current=index - 1,
                     total=total_steps,
                 )
-                partial = _summarize_chunk(chunk["text"], index, chunk_count, progress=progress)
+                try:
+                    partial = filter_generated_text(
+                        _summarize_chunk(chunk["text"], index, chunk_count, progress=progress)
+                    )
+                except SecurityError as exc:
+                    raise SummarizerError(exc.message, exc.status_code) from exc
                 page_label = (
                     f"pages {chunk['pages'][0]}-{chunk['pages'][-1]}"
                     if len(chunk["pages"]) > 1

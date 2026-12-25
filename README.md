@@ -23,6 +23,9 @@ Requires **Python 3.12**.
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
 - Ask questions about the uploaded PDF and see the pages used for the answer
+- Block common prompt-injection and jailbreak questions
+- Scan retrieved PDF excerpts for hidden instruction-like text
+- Filter generated answers and summaries, and redact credential-like secrets
 
 ## Setup
 
@@ -45,6 +48,7 @@ Optional:
 ```bash
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_EMBED_MODEL=gemini-embedding-001
+PDF_SUMMARIZER_CONFIDENTIAL_TERMS=Project Nightingale,internal-codename
 ```
 
 Then run:
@@ -82,6 +86,17 @@ Default model: `gemini-3.5-flash-lite` because it has a stronger free-tier daily
 4. Ask Gemini to answer only from those excerpts and return the page numbers used
 
 This is a light RAG setup. It does not install a local embedding model or a separate vector database.
+
+## Safety checks
+
+1. User questions are scanned for jailbreak and prompt-injection attempts before retrieval
+2. Retrieved PDF excerpts are scanned for instruction-like text and treated as untrusted data
+3. Generated answers and summaries are filtered before they are returned
+4. Credential-like secrets are redacted from model inputs, answers, summaries, source snippets, extracted text, chat history, and exports
+
+These checks are practical heuristics. They catch common attacks, not every possible wording.
+
+Full company data-loss prevention is not possible in this app by default. The PDF you upload is the document you asked to summarize or question, so ordinary facts from that file are allowed in answers. The app can redact passwords, API keys, tokens, and any confidential terms you list in `PDF_SUMMARIZER_CONFIDENTIAL_TERMS`.
 
 Uploaded PDFs, the last summary, the question index, and recent chat messages are stored locally in `uploads/` so a browser refresh can restore the session. Saved documents expire after 3 hours unless they are opened again. Override that window with `PDF_SUMMARIZER_TTL_HOURS`.
 
