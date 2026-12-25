@@ -137,8 +137,17 @@
       return;
     }
     els.chatLog.innerHTML = items.map((item) => {
-      const pages = item.pages?.length ? `<p class="chat-sources">Pages ${item.pages.join(", ")}</p>` : "";
-      return `<div class="chat-msg ${item.role === "user" ? "user" : "assistant"}">${escapeHtml(item.text)}${pages}</div>`;
+      const pages = item.pages?.length ? `Pages ${item.pages.join(", ")}` : "";
+      const confidence = item.confidence?.label ? `Confidence: ${item.confidence.label}` : "";
+      const meta = [pages, confidence].filter(Boolean).join(" · ");
+      const citations = (item.citations || []).map((citation) => (
+        `<p class="chat-sources">p. ${citation.page}: ${escapeHtml(citation.quote || "")}</p>`
+      )).join("");
+      const conflicts = (item.contradictions || []).map((conflict) => (
+        `<p class="chat-sources">Conflict: ${escapeHtml(conflict.detail || "")}</p>`
+      )).join("");
+      const details = `${meta ? `<p class="chat-sources">${escapeHtml(meta)}</p>` : ""}${citations}${conflicts}`;
+      return `<div class="chat-msg ${item.role === "user" ? "user" : "assistant"}">${escapeHtml(item.text)}${details}</div>`;
     }).join("");
     els.chatLog.scrollTop = els.chatLog.scrollHeight;
   }

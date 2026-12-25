@@ -23,6 +23,7 @@ Requires **Python 3.12**.
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
 - Ask questions about the uploaded PDF and see the pages used for the answer
+- Keep answers grounded in retrieved PDF excerpts, with citations, confidence, and abstention when support is weak
 - Reuse cached answers, retrievals, and embeddings for repeated or similar questions
 - Block common prompt-injection and jailbreak questions
 - Scan retrieved PDF excerpts for hidden instruction-like text
@@ -85,6 +86,7 @@ Default model: `gemini-3.5-flash-lite` because it has a stronger free-tier daily
 2. Create Gemini embeddings for those chunks and store them locally
 3. When you ask a question, retrieve the closest chunks
 4. Ask Gemini to answer only from those excerpts and return the page numbers used
+5. Score retrieval confidence, abstain if support is weak, verify numeric claims, attach citations, and flag conflicting statements in the same PDF
 
 This is a light RAG setup. It does not install a local embedding model or a separate vector database.
 

@@ -44,6 +44,27 @@ def test_ask_document_returns_grounded_answer(monkeypatch):
     assert "37%" in result["answer"]
     assert result["pages"] == [5]
     assert result["sources"][0]["page"] == 5
+    assert result["grounded"] is True
+    assert result["citations"][0]["page"] == 5
+    assert result["confidence"]["label"] == "high"
+
+
+def test_ask_document_abstains_when_retrieval_is_weak(monkeypatch):
+    monkeypatch.setattr(
+        rag,
+        "retrieve_chunks",
+        lambda index, question, top_k=4: [
+            {"page": 1, "text": "This page talks about uploading PDFs.", "score": 0.11}
+        ],
+    )
+    monkeypatch.setattr(
+        rag,
+        "answer_question",
+        lambda question, chunks: (_ for _ in ()).throw(AssertionError("should not generate")),
+    )
+    result = ask_document({"chunks": [{"page": 1, "text": "x", "embedding": [1.0]}]}, "What is the revenue?")
+    assert result["abstained"] is True
+    assert "enough information" in result["answer"].lower()
 
 
 def test_ask_document_redacts_secrets_from_answers_and_sources(monkeypatch):

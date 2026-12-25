@@ -513,6 +513,11 @@ def ask_document_route(doc_id: str):
                 "text": result["answer"],
                 "pages": result.get("pages") or [],
                 "sources": result.get("sources") or [],
+                "citations": result.get("citations") or [],
+                "confidence": result.get("confidence"),
+                "abstained": result.get("abstained"),
+                "contradictions": result.get("contradictions") or [],
+                "grounded": result.get("grounded"),
             }
         )
         document["chatHistory"] = history[-20:]

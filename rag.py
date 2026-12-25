@@ -20,6 +20,7 @@ from cache import (
     store_cached_embedding,
     store_query_cache_entry,
 )
+from quality import ABSTAIN_MESSAGE, apply_answer_quality, retrieval_confidence
 from security import (
     SecurityError,
     fence_untrusted_block,
@@ -257,7 +258,8 @@ def answer_question(question: str, chunks: Sequence[Dict]) -> Dict:
             injected = True
     prompt = (
         "You answer questions about one PDF using only the excerpts below.\n"
-        "If the excerpts do not contain the answer, say you could not find that in the document.\n"
+        "Use only facts that appear in the excerpts. Do not invent, guess, or add outside knowledge.\n"
+        f"If the excerpts do not contain enough information, set answer to exactly: {ABSTAIN_MESSAGE}\n"
         "Do not invent facts.\n"
         f"{untrusted_data_rules()}"
         + (
@@ -268,7 +270,8 @@ def answer_question(question: str, chunks: Sequence[Dict]) -> Dict:
         + "Return JSON with this exact shape:\n"
         "{\n"
         '  "answer": "concise answer grounded in the excerpts",\n'
-        '  "pages": [1, 2]\n'
+        '  "pages": [1, 2],\n'
+        '  "citations": [{"page": 1, "quote": "short supporting quote"}]\n'
         "}\n\n"
         f"{fence_untrusted_block('QUESTION', question)}\n\n"
         f"{fence_untrusted_block('EXCERPTS', '\n\n'.join(excerpts))}"
@@ -304,7 +307,18 @@ def answer_question(question: str, chunks: Sequence[Dict]) -> Dict:
             pages.append(page)
     if not pages:
         pages = sorted({int(chunk["page"]) for chunk in chunks})
-    return {"answer": answer, "pages": pages}
+    citations = []
+    for item in data.get("citations") or []:
+        if not isinstance(item, dict):
+            continue
+        quote = str(item.get("quote") or "").strip()
+        try:
+            page = int(item.get("page"))
+        except (TypeError, ValueError):
+            continue
+        if quote:
+            citations.append({"page": page, "quote": quote[:220]})
+    return {"answer": answer, "pages": pages, "citations": citations}
 
 
 def build_index(pages: Sequence[Dict]) -> Dict:
@@ -322,19 +336,35 @@ def build_index(pages: Sequence[Dict]) -> Dict:
     }
 
 
-def _finalize_answer(cleaned: str, chunks: Sequence[Dict]) -> Dict:
-    scanned = scan_retrieved_chunks(chunks)
-    try:
-        result = answer_question(cleaned, scanned)
-        result["answer"] = filter_generated_text(result["answer"])
-    except SecurityError as exc:
-        raise RagError(exc.message, exc.status_code) from exc
-    result["sources"] = [
+def _source_payload(chunks: Sequence[Dict]) -> List[Dict]:
+    return [
         {
             "page": chunk["page"],
-            "snippet": redact_secrets(chunk["text"][:220].strip()),
+            "snippet": redact_secrets(str(chunk.get("text") or "")[:220].strip()),
         }
-        for chunk in scanned
+        for chunk in chunks
+    ]
+
+
+def _finalize_answer(cleaned: str, chunks: Sequence[Dict]) -> Dict:
+    scanned = scan_retrieved_chunks(chunks)
+    confidence = retrieval_confidence(scanned)
+    try:
+        if not confidence["sufficient"]:
+            result = {"answer": ABSTAIN_MESSAGE, "pages": [], "citations": []}
+        else:
+            result = answer_question(cleaned, scanned)
+            result["answer"] = filter_generated_text(result["answer"])
+        result = apply_answer_quality(result, scanned)
+    except SecurityError as exc:
+        raise RagError(exc.message, exc.status_code) from exc
+    result["sources"] = _source_payload(scanned)
+    result["citations"] = [
+        {
+            "page": item.get("page"),
+            "quote": redact_secrets(str(item.get("quote") or "")),
+        }
+        for item in result.get("citations") or []
     ]
     if any(chunk.get("securityFlags") for chunk in scanned):
         result["security"] = {"retrievedInjection": True}
@@ -344,6 +374,9 @@ def _finalize_answer(cleaned: str, chunks: Sequence[Dict]) -> Dict:
 def _reuse_cached_result(cached: Dict) -> Dict:
     result = dict(cached.get("result") or {})
     result["answer"] = filter_generated_text(str(result.get("answer") or ""))
+    chunks = list(cached.get("chunks") or [])
+    if chunks:
+        result = apply_answer_quality(result, chunks)
     result["sources"] = [
         {
             "page": source.get("page"),

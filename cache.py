@@ -152,6 +152,12 @@ def store_query_cache_entry(
                 "answer": result.get("answer"),
                 "pages": list(result.get("pages") or []),
                 "sources": list(result.get("sources") or []),
+                "citations": list(result.get("citations") or []),
+                "confidence": result.get("confidence"),
+                "abstained": result.get("abstained"),
+                "verification": result.get("verification"),
+                "contradictions": list(result.get("contradictions") or []),
+                "grounded": result.get("grounded"),
                 "security": result.get("security"),
             },
             "chunks": [

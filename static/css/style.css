@@ -305,6 +305,7 @@ legend {
 .chat-msg.user { background: #efe7d8; }
 .chat-msg.assistant { background: #f7f3eb; }
 .chat-sources { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; }
+.chat-msg.assistant .chat-sources { white-space: normal; }
 .chat-form {
   display: grid;
   grid-template-columns: 1fr auto;
