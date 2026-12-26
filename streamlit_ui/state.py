@@ -32,13 +32,13 @@ def load_runtime_config() -> None:
     load_dotenv()
     try:
         secrets = st.secrets
+        for key in _SECRET_KEYS:
+            if key in secrets and not os.environ.get(key):
+                value = secrets.get(key)
+                if value is not None:
+                    os.environ[key] = str(value).strip()
     except Exception:
         return
-    for key in _SECRET_KEYS:
-        if key in secrets and not os.environ.get(key):
-            value = secrets.get(key)
-            if value is not None:
-                os.environ[key] = str(value).strip()
 
 
 def init_state() -> None:
@@ -52,7 +52,11 @@ def init_state() -> None:
         "library_chat_history": [],
         "library_query_cache": None,
         "chat_scope": "document",
-        "view": "Summary",
+        "chat_open": False,
+        "summary_length": "medium",
+        "summary_scope": "document",
+        "selected_pages": [1],
+        "open_doc_info": set(),
         "preview_page": 1,
     }
     for key, value in defaults.items():
@@ -139,21 +143,24 @@ def ingest_uploads(uploaded_files) -> None:
     if added:
         st.session_state["library_query_cache"] = None
     for message in errors:
-        st.sidebar.error(message)
+        st.error(message)
 
 
 def remove_document(doc_id: str) -> None:
     st.session_state["docs"].pop(doc_id, None)
     st.session_state["doc_order"] = [item for item in st.session_state["doc_order"] if item != doc_id]
+    st.session_state["open_doc_info"].discard(doc_id)
     st.session_state["library_query_cache"] = None
     if st.session_state.get("active_doc_id") == doc_id:
         order = st.session_state["doc_order"]
         st.session_state["active_doc_id"] = order[0] if order else None
         st.session_state["preview_page"] = 1
+        st.session_state["selected_pages"] = [1]
     if not st.session_state["doc_order"]:
         st.session_state["library_result"] = None
         st.session_state["library_chat_history"] = []
         st.session_state["processed_uploads"] = set()
+        st.session_state["chat_open"] = False
         st.session_state["uploader_key"] += 1
 
 
@@ -161,12 +168,15 @@ def clear_all_documents() -> None:
     st.session_state["docs"] = {}
     st.session_state["doc_order"] = []
     st.session_state["active_doc_id"] = None
+    st.session_state["open_doc_info"] = set()
     st.session_state["processed_uploads"] = set()
     st.session_state["uploader_key"] += 1
     st.session_state["library_result"] = None
     st.session_state["library_chat_history"] = []
     st.session_state["library_query_cache"] = None
+    st.session_state["chat_open"] = False
     st.session_state["preview_page"] = 1
+    st.session_state["selected_pages"] = [1]
 
 
 def ensure_doc_index(doc: Dict) -> bool:
