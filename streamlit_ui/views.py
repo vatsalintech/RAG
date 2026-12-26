@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import html
 from typing import Dict
 
@@ -12,6 +11,7 @@ from export_utils import build_export_pdf, build_export_text
 from pdf_utils import PdfError
 from rag import RagError, ask_document, combine_indices, pages_text
 from security import SecurityError, redact_chat_history, redact_pages, redact_result
+from streamlit_ui.pdf_viewer import render_pdf_canvas
 from streamlit_ui.state import (
     MAX_FILES,
     assistant_history_entry,
@@ -295,30 +295,12 @@ def render_preview_column(active: Dict) -> None:
             st.session_state["preview_page"] = current_page + 1
             st.rerun()
 
-        if hasattr(st, "pdf"):
-            try:
-                st.pdf(active["bytes"])
-            except Exception:
-                _render_iframe_preview(active["bytes"], current_page)
-        else:
-            _render_iframe_preview(active["bytes"], current_page)
+        render_pdf_canvas(active["bytes"], page_number=current_page, height=620)
 
         safe_pages = redact_pages(active["pages"])
         page_entry = next((p for p in safe_pages if p["page"] == current_page), None)
         with st.expander("Extracted text for this page", expanded=False):
             st.text((page_entry or {}).get("text") or "No selectable text found on this page.")
-
-
-def _render_iframe_preview(pdf_bytes: bytes, page: int) -> None:
-    if len(pdf_bytes) <= 4 * 1024 * 1024:
-        b64 = base64.b64encode(pdf_bytes).decode("ascii")
-        st.markdown(
-            f'<iframe src="data:application/pdf;base64,{b64}#page={page}" '
-            'width="100%" height="580" style="border:1px solid #d8d0c2;border-radius:12px;background:#f7f1e6;"></iframe>',
-            unsafe_allow_html=True,
-        )
-    else:
-        st.info("PDF preview is too large to embed inline; open the extracted text below.")
 
 
 def _run_pending_summary() -> None:
