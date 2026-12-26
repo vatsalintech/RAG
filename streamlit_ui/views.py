@@ -36,11 +36,11 @@ def inject_styles() -> None:
             color: #1c2430;
             font-family: "Avenir Next", "Segoe UI", sans-serif;
           }
-          [data-testid="stHeader"] { background: transparent; height: 0.5rem; }
+          [data-testid="stHeader"] { background: transparent; }
           [data-testid="stSidebarCollapsedControl"] { display: none; }
           .block-container {
             max-width: 1440px !important;
-            padding: 1.1rem 1.5rem 2rem !important;
+            padding: 2.8rem 1.5rem 2rem !important;
           }
           [data-testid="stColumn"] { min-width: 0 !important; }
           [data-testid="stHorizontalBlock"] { gap: 0.85rem !important; }
@@ -68,16 +68,19 @@ def inject_styles() -> None:
             flex-shrink: 0;
           }
           .askpdf-brand h1 {
-            margin: 0;
+            margin: 0 !important;
+            padding: 0 !important;
             font-family: "Iowan Old Style", Palatino, Georgia, serif;
             font-size: 1.7rem;
-            line-height: 1.15;
+            line-height: 1.1;
             color: #1c2430;
           }
           .askpdf-brand p {
-            margin: 4px 0 0;
+            margin: 2px 0 0 !important;
+            padding: 0 !important;
             color: #5d6876;
             font-size: 0.96rem;
+            line-height: 1.25;
           }
 
           /* White editorial cards (.panel) */
@@ -341,28 +344,80 @@ def inject_styles() -> None:
             color: #1c2430;
             margin-bottom: 1rem;
           }
+          /* Chat bubbles: right = user, left = assistant with inline meta & citations */
+          .askpdf-msg-row {
+            display: flex;
+            width: 100%;
+            margin: 6px 0;
+          }
+          .askpdf-msg-row.user { justify-content: flex-end; }
+          .askpdf-msg-row.assistant { justify-content: flex-start; }
           .askpdf-msg-user {
-            background: #e9dfd0;
-            border: 1px solid #dfd3bf;
-            border-radius: 14px;
-            padding: 9px 12px;
-            margin: 8px 0 6px;
-            line-height: 1.48;
-            color: #1c2430;
+            background: #c45c26;
+            color: #ffffff;
+            border-radius: 16px 16px 4px 16px;
+            padding: 9px 14px;
+            max-width: 82%;
+            line-height: 1.45;
+            font-size: 0.94rem;
+            box-shadow: 0 2px 6px rgba(196, 92, 38, 0.18);
+            word-wrap: break-word;
           }
           .askpdf-msg-assistant {
-            background: #f2ece0;
-            border: 1px solid #e4dccd;
-            border-radius: 14px;
-            padding: 9px 12px;
-            margin: 0 0 4px;
-            line-height: 1.48;
+            background: #f5f0e6;
+            border: 1px solid #e1d8c8;
             color: #1c2430;
+            border-radius: 16px 16px 16px 4px;
+            padding: 10px 14px;
+            max-width: 88%;
+            line-height: 1.5;
+            font-size: 0.94rem;
+            word-wrap: break-word;
+          }
+          .askpdf-msg-meta {
+            margin: 6px 0 0;
+            color: #5d6876;
+            font-size: 0.79rem;
+          }
+          .askpdf-cite-details {
+            margin-top: 6px;
+            font-size: 0.81rem;
+          }
+          .askpdf-cite-details summary {
+            color: #c45c26;
+            font-weight: 600;
+            cursor: pointer;
+            list-style: none;
+            display: inline-block;
+            user-select: none;
+          }
+          .askpdf-cite-details summary::-webkit-details-marker { display: none; }
+          .askpdf-cite-details summary::before {
+            content: "▸ ";
+            font-size: 0.75rem;
+          }
+          .askpdf-cite-details[open] summary::before {
+            content: "▾ ";
+          }
+          .askpdf-cite-list {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 1px solid #e1d8c8;
           }
           .askpdf-cite {
             color: #5d6876;
-            font-size: 0.82rem;
-            margin: 0.15rem 0 0.35rem;
+            font-size: 0.8rem;
+            margin: 0.2rem 0;
+            line-height: 1.4;
+          }
+          .askpdf-conflict {
+            margin-top: 6px;
+            padding: 6px 9px;
+            border-radius: 8px;
+            background: #fef3dc;
+            border: 1px solid #ecd29b;
+            color: #6b4e16;
+            font-size: 0.8rem;
           }
           [data-testid="stFileUploader"] section {
             background: #f7f3eb !important;
@@ -624,9 +679,11 @@ def _render_chat_drawer(active: Dict) -> None:
             if not text_html:
                 continue
             if item.get("role") == "user":
-                st.markdown(f'<div class="askpdf-msg-user">{text_html}</div>', unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="askpdf-msg-row user"><div class="askpdf-msg-user">{text_html}</div></div>',
+                    unsafe_allow_html=True,
+                )
                 continue
-            st.markdown(f'<div class="askpdf-msg-assistant">{text_html}</div>', unsafe_allow_html=True)
             abstained = bool(item.get("abstained"))
             citations = item.get("citations") or []
             sources = item.get("sources") or []
@@ -649,19 +706,68 @@ def _render_chat_drawer(active: Dict) -> None:
             conf_label = None if abstained else (item.get("confidence") or {}).get("label")
             conf_meta = f"Confidence: {conf_label}" if conf_label else ""
             meta = " · ".join(part for part in (loc_meta, conf_meta) if part)
-            if meta:
-                st.markdown(f'<p class="askpdf-cite">{html.escape(meta)}</p>', unsafe_allow_html=True)
+            meta_html = f'<p class="askpdf-msg-meta">{html.escape(meta)}</p>' if meta else ""
+
+            cite_html = ""
             if citations and not abstained:
-                with st.expander(f"Show citations ({len(citations)})", expanded=False):
-                    for cite in citations:
-                        label = f"{cite['filename']} · p. {cite.get('page')}" if cite.get("filename") else f"p. {cite.get('page')}"
-                        st.markdown(
-                            f'<p class="askpdf-cite"><strong>{html.escape(label)}:</strong> '
-                            f'{html.escape(str(cite.get("quote") or ""))}</p>',
-                            unsafe_allow_html=True,
-                        )
-            for conflict in item.get("contradictions") or []:
-                st.warning(f"Conflict: {conflict.get('detail') or ''}")
+                cite_items = []
+                for cite in citations:
+                    label = f"{cite['filename']} · p. {cite.get('page')}" if cite.get("filename") else f"p. {cite.get('page')}"
+                    cite_items.append(
+                        f'<p class="askpdf-cite"><strong>{html.escape(label)}:</strong> '
+                        f'{html.escape(str(cite.get("quote") or ""))}</p>'
+                    )
+                cite_html = (
+                    f'<details class="askpdf-cite-details">'
+                    f'<summary>Show citations ({len(citations)})</summary>'
+                    f'<div class="askpdf-cite-list">{"".join(cite_items)}</div>'
+                    f'</details>'
+                )
+
+            conflict_html = "".join(
+                f'<div class="askpdf-conflict"><strong>Conflict:</strong> {html.escape(str(c.get("detail") or ""))}</div>'
+                for c in (item.get("contradictions") or [])
+            )
+            st.markdown(
+                f'<div class="askpdf-msg-row assistant">'
+                f'<div class="askpdf-msg-assistant">{text_html}{meta_html}{cite_html}{conflict_html}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        st.markdown('<div id="askpdf-chat-bottom"></div>', unsafe_allow_html=True)
+
+    # Auto-scroll the chat container to the newest message whenever count/scope changes
+    if redacted_history:
+        scroll_token = f"{scope}-{len(redacted_history)}"
+        components.html(
+            f"""<script>
+              (() => {{
+                const token = "{scroll_token}";
+                const parentDoc = window.parent?.document;
+                if (!parentDoc) return;
+                const scrollDown = () => {{
+                  const marker = parentDoc.getElementById("askpdf-chat-bottom");
+                  if (!marker) return;
+                  let node = marker.parentElement;
+                  while (node) {{
+                    const style = window.parent.getComputedStyle(node);
+                    const overflowY = style.overflowY;
+                    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) {{
+                      node.scrollTop = node.scrollHeight;
+                      break;
+                    }}
+                    node = node.parentElement;
+                  }}
+                }};
+                scrollDown();
+                setTimeout(scrollDown, 80);
+                setTimeout(scrollDown, 220);
+                void token;
+              }})();
+            </script>""",
+            height=0,
+            width=0,
+        )
 
     placeholder = "Ask a question across all uploaded PDFs" if scope == "all" else "Ask a question about this PDF"
     with st.form("ask_form", clear_on_submit=True):
