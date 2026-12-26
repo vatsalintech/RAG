@@ -29,7 +29,7 @@ def render_left_column(active: Dict) -> None:
 
     # Documents panel
     with st.container(border=True):
-        head_l, head_r = st.columns([3, 1.3])
+        head_l, head_r = st.columns([2.4, 1], gap="small")
         head_l.markdown('<h2 class="askpdf-panel-title">Documents</h2>', unsafe_allow_html=True)
         head_r.markdown(
             f'<div class="askpdf-panel-count">{len(docs)} / {MAX_FILES}</div>',
@@ -40,7 +40,7 @@ def render_left_column(active: Dict) -> None:
         for doc in docs:
             is_active = doc["id"] == active["id"]
             info_open = doc["id"] in open_info
-            c_name, c_info, c_del = st.columns([4.6, 1, 1], gap="small")
+            c_name, c_info, c_del = st.columns([4.2, 0.9, 0.9], gap="small")
             if c_name.button(
                 doc["filename"],
                 key=f"select_{doc['id']}",
@@ -74,7 +74,7 @@ def render_left_column(active: Dict) -> None:
                 )
 
         act_l, act_r = st.columns(2, gap="small")
-        if act_r.button("Remove all", use_container_width=True):
+        if act_r.button("Remove all", key="remove_all_btn", use_container_width=True):
             clear_all_documents()
             st.rerun()
         with act_l.popover("Add PDFs", use_container_width=True, disabled=len(docs) >= MAX_FILES):
@@ -93,7 +93,7 @@ def render_left_column(active: Dict) -> None:
     # Summarize panel
     with st.container(border=True):
         st.markdown('<h2 class="askpdf-panel-title">Summarize</h2>', unsafe_allow_html=True)
-        st.caption("Scope")
+        st.markdown('<p class="askpdf-legend">Scope</p>', unsafe_allow_html=True)
         scope = st.radio(
             "Scope",
             options=list(SCOPE_LABELS.keys()),
@@ -105,7 +105,15 @@ def render_left_column(active: Dict) -> None:
 
         selected_pages: List[int] = list(range(1, active["pageCount"] + 1))
         if scope == "page":
-            selected_pages = [min(max(int(st.session_state.get("preview_page", 1)), 1), active["pageCount"])]
+            chosen = st.number_input(
+                "Page number",
+                min_value=1,
+                max_value=active["pageCount"],
+                value=min(max(int(st.session_state.get("preview_page", 1)), 1), active["pageCount"]),
+                step=1,
+            )
+            selected_pages = [int(chosen)]
+            st.session_state["preview_page"] = int(chosen)
         elif scope == "pages":
             valid_defaults = [p for p in st.session_state["selected_pages"] if 1 <= p <= active["pageCount"]]
             if not valid_defaults:
@@ -121,7 +129,7 @@ def render_left_column(active: Dict) -> None:
         elif scope == "all":
             selected_pages = []
 
-        st.caption("Length")
+        st.markdown('<p class="askpdf-legend">Length</p>', unsafe_allow_html=True)
         l_cols = st.columns(3, gap="small")
         for col, key, label in zip(
             l_cols,
@@ -138,10 +146,8 @@ def render_left_column(active: Dict) -> None:
                 st.session_state["summary_length"] = key
                 st.rerun()
 
-        st.markdown('<div class="askpdf-primary-btn">', unsafe_allow_html=True)
-        generate = st.button("Generate summary", key="generate_summary_btn", type="primary", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
-        if generate:
+        st.write("")
+        if st.button("Generate summary", key="generate_summary_btn", type="primary", use_container_width=True):
             if scope == "pages" and not selected_pages:
                 st.error("Select at least one page to summarize.")
             else:

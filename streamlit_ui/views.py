@@ -1,11 +1,13 @@
-"""Desktop-mirrored theme, empty state, preview, summary, and chat drawer views."""
+"""Desktop-exact CSS theme, empty state, preview, summary, and chat drawer."""
 
 from __future__ import annotations
 
 import html
+import json
 from typing import Dict
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from export_utils import build_export_pdf, build_export_text
 from pdf_utils import PdfError
@@ -34,29 +36,31 @@ def inject_styles() -> None:
             color: #1c2430;
             font-family: "Avenir Next", "Segoe UI", sans-serif;
           }
-          [data-testid="stHeader"] { background: transparent; }
+          [data-testid="stHeader"] { background: transparent; height: 0.5rem; }
           [data-testid="stSidebarCollapsedControl"] { display: none; }
           .block-container {
-            max-width: 1420px;
-            padding: 1.25rem 2rem 2.5rem !important;
+            max-width: 1440px !important;
+            padding: 1.1rem 1.5rem 2rem !important;
           }
+          [data-testid="stColumn"] { min-width: 0 !important; }
+          [data-testid="stHorizontalBlock"] { gap: 0.85rem !important; }
 
           /* Topbar brand */
           .askpdf-brand {
             display: flex;
             align-items: center;
             gap: 14px;
-            margin-bottom: 1.2rem;
+            margin-bottom: 1rem;
           }
           .askpdf-mark {
-            width: 48px;
-            height: 48px;
+            width: 52px;
+            height: 52px;
             border-radius: 16px;
             display: grid;
             place-items: center;
             background: #1f4e5f;
             color: #ffffff;
-            font-family: "Iowan Old Style", Georgia, serif;
+            font-family: "Iowan Old Style", Palatino, Georgia, serif;
             font-weight: 700;
             font-size: 1.1rem;
             letter-spacing: 0.04em;
@@ -65,7 +69,7 @@ def inject_styles() -> None:
           }
           .askpdf-brand h1 {
             margin: 0;
-            font-family: "Iowan Old Style", Georgia, serif;
+            font-family: "Iowan Old Style", Palatino, Georgia, serif;
             font-size: 1.7rem;
             line-height: 1.15;
             color: #1c2430;
@@ -76,75 +80,85 @@ def inject_styles() -> None:
             font-size: 0.96rem;
           }
 
-          /* White editorial cards matching .panel */
+          /* Editorial white cards (.panel) */
           [data-testid="stVerticalBlockBorderWrapper"] {
             background: #fffdf8 !important;
             border: 1px solid #d8d0c2 !important;
             border-radius: 18px !important;
             padding: 0.35rem 0.45rem !important;
             box-shadow: 0 18px 40px rgba(28, 36, 48, 0.08) !important;
+            overflow: hidden !important;
           }
           .askpdf-panel-title {
-            margin: 0 0 0.4rem 0;
-            font-family: "Iowan Old Style", Georgia, serif;
-            font-size: 1.25rem;
+            margin: 0 0 0.35rem 0;
+            font-family: "Iowan Old Style", Palatino, Georgia, serif;
+            font-size: 1.2rem;
             color: #1c2430;
+            white-space: nowrap;
           }
           .askpdf-panel-count {
             text-align: right;
             color: #5d6876;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             padding-top: 0.25rem;
+            white-space: nowrap;
+          }
+          .askpdf-legend {
+            margin: 0.4rem 0 0.15rem;
+            font-weight: 700;
+            font-size: 0.92rem;
+            color: #1c2430;
           }
 
-          /* Empty state dropzone & feature grid */
-          .askpdf-dropzone-head {
-            text-align: center;
-            background: #fffdf8;
-            border: 2px dashed #c8bdaa;
-            border-radius: 26px;
-            padding: 36px 24px 20px;
-            max-width: 780px;
-            margin: 18px auto 0;
-            box-shadow: 0 18px 40px rgba(28, 36, 48, 0.08);
+          /* Empty state: single unified dashed dropzone card */
+          [class*="st-key-empty_dropzone"] > div > [data-testid="stVerticalBlockBorderWrapper"],
+          .st-key-empty_dropzone {
+            background: #fffdf8 !important;
+            border: 2px dashed #c9bba6 !important;
+            border-radius: 28px !important;
+            padding: 40px 28px 34px !important;
+            text-align: center !important;
+            box-shadow: 0 18px 40px rgba(28, 36, 48, 0.08) !important;
           }
           .askpdf-drop-badge {
-            width: 66px;
-            height: 66px;
-            margin: 0 auto 14px;
+            width: 72px;
+            height: 72px;
+            margin: 0 auto 16px;
             border-radius: 20px;
             display: grid;
             place-items: center;
-            background: rgba(196, 92, 38, 0.12);
-            color: #c45c26;
+            background: #e7dfd0;
+            color: #1f4e5f;
             font-weight: 700;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.06em;
           }
-          .askpdf-dropzone-head h2 {
+          .askpdf-drop-title {
             margin: 0 0 6px;
-            font-family: "Iowan Old Style", Georgia, serif;
-            font-size: 1.75rem;
+            font-family: "Iowan Old Style", Palatino, Georgia, serif;
+            font-size: 1.65rem;
             color: #1c2430;
           }
-          .askpdf-dropzone-head p {
-            margin: 0;
+          .askpdf-drop-sub {
+            margin: 0 0 12px;
             color: #5d6876;
+            font-size: 0.98rem;
           }
           .askpdf-drop-hint {
-            margin-top: 12px !important;
+            margin: 12px 0 0;
+            color: #5d6876;
             font-size: 0.88rem;
           }
           .askpdf-feature-card {
             background: #fffdf8;
             border: 1px solid #d8d0c2;
             border-radius: 18px;
-            padding: 18px 20px;
-            box-shadow: 0 18px 40px rgba(28, 36, 48, 0.06);
+            padding: 20px;
+            box-shadow: 0 18px 40px rgba(28, 36, 48, 0.08);
             height: 100%;
           }
           .askpdf-feature-card h3 {
-            margin: 0 0 6px;
-            font-family: "Iowan Old Style", Georgia, serif;
+            margin: 0 0 8px;
+            font-family: "Iowan Old Style", Palatino, Georgia, serif;
             font-size: 1.08rem;
             color: #1c2430;
           }
@@ -155,31 +169,62 @@ def inject_styles() -> None:
             line-height: 1.5;
           }
 
-          /* Buttons */
+          /* Buttons — exact Streamlit .st-key-* targeting */
           button[kind="primary"] {
             background: #1f4e5f !important;
-            border-color: #1f4e5f !important;
+            border: 1px solid #1f4e5f !important;
             color: #ffffff !important;
             border-radius: 12px !important;
+            padding: 0.42rem 0.65rem !important;
+            font-size: 0.9rem !important;
           }
           button[kind="secondary"] {
             background: #ffffff !important;
             border: 1px solid #d8d0c2 !important;
             color: #1c2430 !important;
             border-radius: 12px !important;
+            padding: 0.42rem 0.55rem !important;
+            font-size: 0.88rem !important;
           }
-          .askpdf-primary-btn button[kind="primary"] {
+          button[kind="secondary"]:hover { background: #f4eee3 !important; }
+          [class*="st-key-generate_summary_btn"] button,
+          [class*="st-key-open_chat_btn"] button,
+          [class*="st-key-ask_form_submit"] button,
+          [data-testid="stFormSubmitButton"] button {
             background: #c45c26 !important;
-            border-color: #c45c26 !important;
+            border: 1px solid #c45c26 !important;
             color: #ffffff !important;
+            border-radius: 12px !important;
           }
+          [class*="st-key-generate_summary_btn"] button:hover,
+          [class*="st-key-open_chat_btn"] button:hover,
+          [data-testid="stFormSubmitButton"] button:hover {
+            background: #ab4e1f !important;
+            border-color: #ab4e1f !important;
+          }
+          [class*="st-key-select_"] button {
+            text-align: left !important;
+            justify-content: flex-start !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+          }
+          [class*="st-key-del_"] button {
+            color: #c43434 !important;
+            padding: 0.42rem 0.25rem !important;
+          }
+          [class*="st-key-info_"] button {
+            padding: 0.42rem 0.25rem !important;
+          }
+
+          /* File info card */
           .askpdf-doc-info {
             background: #f7f3eb;
             border: 1px solid #d8d0c2;
             border-radius: 10px;
             padding: 8px 12px;
-            margin: 2px 0 8px;
-            font-size: 0.85rem;
+            margin: 0 0 6px;
+            font-size: 0.84rem;
           }
           .askpdf-doc-info div {
             display: flex;
@@ -192,7 +237,7 @@ def inject_styles() -> None:
           .askpdf-meta {
             color: #5d6876;
             font-size: 0.9rem;
-            margin: 0.15rem 0 0.75rem;
+            margin: 0.15rem 0 0.7rem;
           }
           .askpdf-summary-text {
             line-height: 1.65;
@@ -219,6 +264,11 @@ def inject_styles() -> None:
             font-size: 0.84rem;
             margin: 0.25rem 0;
           }
+          [data-testid="stFileUploader"] section {
+            background: #f7f3eb !important;
+            border: 1px dashed #c9bba6 !important;
+            border-radius: 14px !important;
+          }
         </style>
         """,
         unsafe_allow_html=True,
@@ -226,31 +276,33 @@ def inject_styles() -> None:
 
 
 def render_empty_state() -> None:
-    st.markdown(
-        """
-        <div class="askpdf-dropzone-head">
-          <div class="askpdf-drop-badge">PDF</div>
-          <h2>Drop PDFs here</h2>
-          <p>or click below to choose files from your computer</p>
-          <p class="askpdf-drop-hint">PDF only · up to 20 files · 25 MB each · text-based files work best</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    _, mid, _ = st.columns([1.2, 2.6, 1.2])
-    with mid:
-        uploaded = st.file_uploader(
-            f"Choose PDFs (up to {MAX_FILES})",
-            type=["pdf"],
-            accept_multiple_files=True,
-            label_visibility="collapsed",
-            key=f"empty_uploader_{st.session_state['uploader_key']}",
+    with st.container(key="empty_dropzone"):
+        st.markdown(
+            """
+            <div class="askpdf-drop-badge">PDF</div>
+            <h2 class="askpdf-drop-title">Drop PDFs here</h2>
+            <p class="askpdf-drop-sub">or click to choose files from your computer</p>
+            """,
+            unsafe_allow_html=True,
         )
-        if uploaded:
-            before = len(st.session_state["doc_order"])
-            ingest_uploads(uploaded)
-            if len(st.session_state["doc_order"]) > before:
-                st.rerun()
+        _, mid, _ = st.columns([1.2, 2.2, 1.2])
+        with mid:
+            uploaded = st.file_uploader(
+                f"Choose PDFs (up to {MAX_FILES})",
+                type=["pdf"],
+                accept_multiple_files=True,
+                label_visibility="collapsed",
+                key=f"empty_uploader_{st.session_state['uploader_key']}",
+            )
+            if uploaded:
+                before = len(st.session_state["doc_order"])
+                ingest_uploads(uploaded)
+                if len(st.session_state["doc_order"]) > before:
+                    st.rerun()
+        st.markdown(
+            '<p class="askpdf-drop-hint">PDF only · up to 20 files · 25 MB each · text-based files work best</p>',
+            unsafe_allow_html=True,
+        )
 
     st.write("")
     c1, c2, c3 = st.columns(3, gap="medium")
@@ -268,38 +320,23 @@ def render_empty_state() -> None:
 
 def render_preview_column(active: Dict) -> None:
     with st.container(border=True):
-        page_count = active["pageCount"]
-        current_page = min(max(int(st.session_state.get("preview_page", 1)), 1), page_count)
-
-        h_left, h_prev, h_num, h_tot, h_next = st.columns([2.2, 1.1, 0.9, 0.65, 0.9], gap="small")
-        h_left.markdown('<h2 class="askpdf-panel-title">Preview</h2>', unsafe_allow_html=True)
-        if h_prev.button("Previous", disabled=current_page <= 1, use_container_width=True):
-            st.session_state["preview_page"] = current_page - 1
-            st.rerun()
-        chosen = h_num.number_input(
-            "Page",
-            min_value=1,
-            max_value=page_count,
-            value=current_page,
-            step=1,
-            label_visibility="collapsed",
-        )
-        if int(chosen) != current_page:
-            st.session_state["preview_page"] = int(chosen)
-            st.rerun()
-        h_tot.markdown(
-            f'<div class="askpdf-panel-count" style="text-align:left;">/ {page_count}</div>',
-            unsafe_allow_html=True,
-        )
-        if h_next.button("Next", disabled=current_page >= page_count, use_container_width=True):
-            st.session_state["preview_page"] = current_page + 1
-            st.rerun()
-
-        render_pdf_canvas(active["bytes"], page_number=current_page, height=620)
+        render_pdf_canvas(active["bytes"], page_count=active["pageCount"], height=610)
 
         safe_pages = redact_pages(active["pages"])
-        page_entry = next((p for p in safe_pages if p["page"] == current_page), None)
         with st.expander("Extracted text for this page", expanded=False):
+            if active["pageCount"] > 1:
+                chosen = st.number_input(
+                    "Show extracted text for page",
+                    min_value=1,
+                    max_value=active["pageCount"],
+                    value=min(max(int(st.session_state.get("preview_page", 1)), 1), active["pageCount"]),
+                    step=1,
+                    key="extract_page_num",
+                )
+                st.session_state["preview_page"] = int(chosen)
+            else:
+                chosen = 1
+            page_entry = next((p for p in safe_pages if p["page"] == int(chosen)), None)
             st.text((page_entry or {}).get("text") or "No selectable text found on this page.")
 
 
@@ -342,6 +379,31 @@ def _run_pending_summary() -> None:
         st.error("Summary generation failed. Please try again.")
 
 
+def _render_copy_button(text: str) -> None:
+    payload = json.dumps(text)
+    components.html(
+        f"""<!DOCTYPE html><html><body style="margin:0;background:transparent;">
+        <button id="copy" style="width:100%;height:34px;border:1px solid #d8d0c2;background:#fff;
+        color:#1c2430;border-radius:12px;font-family:'Avenir Next','Segoe UI',sans-serif;
+        font-size:13.5px;cursor:pointer;">Copy</button>
+        <script>
+          const btn = document.getElementById("copy");
+          btn.addEventListener("click", async () => {{
+            try {{
+              await navigator.clipboard.writeText({payload});
+              btn.textContent = "Copied!";
+              setTimeout(() => (btn.textContent = "Copy"), 1500);
+            }} catch (e) {{
+              btn.textContent = "Blocked";
+              setTimeout(() => (btn.textContent = "Copy"), 1500);
+            }}
+          }});
+        </script></body></html>""",
+        height=38,
+        scrolling=False,
+    )
+
+
 def render_results_column(active: Dict) -> None:
     with st.container(border=True):
         if st.session_state.get("chat_open"):
@@ -349,19 +411,20 @@ def render_results_column(active: Dict) -> None:
             return
 
         _run_pending_summary()
-        st.markdown('<div class="askpdf-primary-btn">', unsafe_allow_html=True)
-        if st.button("Ask this PDF", key="open_chat_btn", type="primary"):
-            st.session_state["chat_open"] = True
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
+        st.button("Ask this PDF", key="open_chat_btn", type="primary")
 
         result = redact_result(active.get("lastResult") or st.session_state.get("library_result"))
         export_doc = {"filename": active["filename"], "pageCount": active["pageCount"]}
         stem = "all-pdfs" if (result and result.get("scope") == "all") else active["filename"].rsplit(".", 1)[0]
 
-        h_title, h_txt, h_pdf = st.columns([1.8, 1.2, 1.2], gap="small")
-        h_title.markdown('<h2 class="askpdf-panel-title">Summary</h2>', unsafe_allow_html=True)
-        h_txt.download_button(
+        st.markdown('<h2 class="askpdf-panel-title" style="margin-top:0.2rem;">Summary</h2>', unsafe_allow_html=True)
+        b_copy, b_txt, b_pdf = st.columns([0.9, 1.25, 1.25], gap="small")
+        with b_copy:
+            if result:
+                _render_copy_button(result["summary"])
+            else:
+                st.button("Copy", key="copy_disabled", disabled=True, use_container_width=True)
+        b_txt.download_button(
             "Download TXT",
             data=build_export_text(export_doc, result).encode("utf-8") if result else b"",
             file_name=f"{stem}-summary.txt",
@@ -369,7 +432,7 @@ def render_results_column(active: Dict) -> None:
             disabled=not result,
             use_container_width=True,
         )
-        h_pdf.download_button(
+        b_pdf.download_button(
             "Export as PDF",
             data=build_export_pdf(export_doc, result) if result else b"",
             file_name=f"{stem}-summary.pdf",
@@ -404,7 +467,7 @@ def render_results_column(active: Dict) -> None:
 
         takeaways = result.get("takeaways") or []
         if takeaways:
-            st.markdown("### Important takeaways")
+            st.markdown("#### Important takeaways")
             for item in takeaways:
                 st.markdown(f"- {item}")
 
@@ -414,7 +477,7 @@ def _render_chat_drawer(active: Dict) -> None:
     scope = st.session_state["chat_scope"]
     history = st.session_state["library_chat_history"] if scope == "all" else active["chatHistory"]
 
-    h_title, h_clear, h_close = st.columns([2.6, 1, 1], gap="small")
+    h_title, h_clear, h_close = st.columns([2.2, 1, 1], gap="small")
     heading = "Ask all PDFs" if scope == "all" else "Ask this PDF"
     h_title.markdown(f'<h2 class="askpdf-panel-title">{heading}</h2>', unsafe_allow_html=True)
     if h_clear.button("Clear", key="clear_chat_btn", disabled=not history, use_container_width=True):
@@ -491,11 +554,9 @@ def _render_chat_drawer(active: Dict) -> None:
 
     placeholder = "Ask a question across all uploaded PDFs" if scope == "all" else "Ask a question about this PDF"
     with st.form("ask_form", clear_on_submit=True):
-        f_in, f_btn = st.columns([4, 1.1], gap="small")
+        f_in, f_btn = st.columns([3.8, 1.1], gap="small")
         question = f_in.text_input("Question", placeholder=placeholder, label_visibility="collapsed", max_chars=1000)
-        st.markdown('<div class="askpdf-primary-btn">', unsafe_allow_html=True)
         submitted = f_btn.form_submit_button("Ask", type="primary", use_container_width=True)
-        st.markdown("</div>", unsafe_allow_html=True)
     if submitted and question and question.strip():
         _handle_question(active, question.strip(), scope)
 

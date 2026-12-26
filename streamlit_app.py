@@ -50,7 +50,7 @@ def main() -> None:
         render_empty_state()
         return
 
-    left_col, viewer_col, results_col = st.columns([1.05, 1.85, 1.35], gap="medium")
+    left_col, viewer_col, results_col = st.columns([0.95, 1.55, 1.35], gap="small")
     with left_col:
         render_left_column(active)
     with viewer_col:

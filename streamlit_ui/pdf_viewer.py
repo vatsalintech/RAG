@@ -1,9 +1,8 @@
-"""Canvas-based PDF preview using the repo's bundled PDF.js assets.
+"""Desktop-matched PDF.js canvas preview for Streamlit.
 
-Chrome blocks ``data:application/pdf;base64,...`` URLs inside iframes. Rendering
-pages onto a ``<canvas>`` with PDF.js inside ``streamlit.components.v1.html``
-avoids the block, needs no external CDN or extra Python packages, and restores
-the desktop app's zoom controls.
+Renders pages onto a ``<canvas>`` with the repo's vendored PDF.js assets so
+Chrome never blocks ``data:`` PDF iframes, and handles both zoom and paging
+client-side with zero Streamlit reruns.
 """
 
 from __future__ import annotations
@@ -28,9 +27,9 @@ def _load_pdfjs_assets() -> tuple[str, str]:
     return pdf_js, worker_b64
 
 
-def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640) -> None:
+def render_pdf_canvas(pdf_bytes: bytes, page_count: int = 1, height: int = 620) -> None:
     if len(pdf_bytes) > _MAX_EMBED_BYTES:
-        st.info("This PDF is large for inline preview. Use the extracted text below.")
+        st.info("This PDF is too large for inline preview. Open the extracted text below.")
         return
 
     try:
@@ -40,7 +39,7 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
         return
 
     pdf_b64 = base64.b64encode(pdf_bytes).decode("ascii")
-    page_num = max(1, int(page_number))
+    total_pages = max(1, int(page_count))
 
     html_doc = f"""<!DOCTYPE html>
 <html>
@@ -55,14 +54,34 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
       font-family: "Avenir Next", "Segoe UI", sans-serif;
       color: #1c2430;
     }}
-    .toolbar {{
+    .head {{
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px 12px;
+      margin-bottom: 10px;
+    }}
+    .head h2 {{
+      margin: 0;
+      font-family: "Iowan Old Style", Palatino, Georgia, serif;
+      font-size: 19px;
+      font-weight: 700;
+      color: #1c2430;
+    }}
+    .tools {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+      justify-content: flex-end;
+    }}
+    .group {{
       display: flex;
       align-items: center;
-      justify-content: flex-end;
       gap: 6px;
-      margin-bottom: 8px;
     }}
-    .toolbar button {{
+    button {{
       border: 1px solid #d8d0c2;
       background: #ffffff;
       color: #1c2430;
@@ -71,22 +90,44 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
       font: inherit;
       font-size: 13px;
       cursor: pointer;
+      white-space: nowrap;
     }}
-    .toolbar button:disabled {{ opacity: 0.45; cursor: not-allowed; }}
+    button:hover:not(:disabled) {{ background: #f4eee3; }}
+    button:disabled {{ opacity: 0.45; cursor: not-allowed; }}
     .zoom-label {{
-      min-width: 46px;
+      min-width: 44px;
       text-align: center;
       font-size: 13px;
       color: #5d6876;
     }}
+    .pager-label {{
+      font-size: 13px;
+      color: #1c2430;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }}
+    .pager-label input {{
+      width: 52px;
+      padding: 4px 6px;
+      border: 1px solid #d8d0c2;
+      border-radius: 8px;
+      font: inherit;
+      font-size: 13px;
+      text-align: center;
+      color: #1c2430;
+      background: #ffffff;
+    }}
+    .muted {{ color: #5d6876; }}
     .wrap {{
       background:
         linear-gradient(45deg, #efe8db 25%, transparent 25%) 0 0 / 16px 16px,
         linear-gradient(-45deg, #efe8db 25%, transparent 25%) 0 0 / 16px 16px,
         #f7f1e6;
-      border: 1px solid #d8d0c2;
+      border: 1px solid #e7dfd0;
       border-radius: 14px;
-      height: {height - 44}px;
+      height: {height - 56}px;
       display: grid;
       place-items: safe center;
       overflow: auto;
@@ -106,11 +147,25 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
   </style>
 </head>
 <body>
-  <div class="toolbar">
-    <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
-    <span class="zoom-label" id="zoom-label">100%</span>
-    <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
-    <button type="button" id="zoom-fit">Fit</button>
+  <div class="head">
+    <h2>Preview</h2>
+    <div class="tools">
+      <div class="group" role="group" aria-label="Preview zoom">
+        <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
+        <span class="zoom-label" id="zoom-label">100%</span>
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-fit">Fit</button>
+      </div>
+      <div class="group">
+        <button type="button" id="prev-page">Previous</button>
+        <label class="pager-label">
+          Page
+          <input id="page-input" type="number" min="1" max="{total_pages}" value="1" />
+          <span class="muted" id="page-total">/ {total_pages}</span>
+        </label>
+        <button type="button" id="next-page">Next</button>
+      </div>
+    </div>
   </div>
   <div class="wrap" id="wrap">
     <div class="status" id="status">Loading preview…</div>
@@ -121,11 +176,11 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
     (() => {{
       const pdfB64 = "{pdf_b64}";
       const workerB64 = "{worker_b64}";
-      const initialPage = {page_num};
       const MIN_ZOOM = 0.5;
       const MAX_ZOOM = 3.0;
       const STEP = 0.1;
       let zoom = 1.0;
+      let pageNum = 1;
       let pdfDoc = null;
       let rendering = false;
       let queued = false;
@@ -137,6 +192,10 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
       const zoomOut = document.getElementById("zoom-out");
       const zoomIn = document.getElementById("zoom-in");
       const zoomFit = document.getElementById("zoom-fit");
+      const prevBtn = document.getElementById("prev-page");
+      const nextBtn = document.getElementById("next-page");
+      const pageInput = document.getElementById("page-input");
+      const pageTotal = document.getElementById("page-total");
 
       function b64ToBytes(b64) {{
         const binary = atob(b64);
@@ -147,11 +206,17 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
         return bytes;
       }}
 
-      function updateZoomUi() {{
+      function updateControls() {{
         zoomLabel.textContent = Math.round(zoom * 100) + "%";
         zoomOut.disabled = zoom <= MIN_ZOOM;
         zoomIn.disabled = zoom >= MAX_ZOOM;
         zoomFit.disabled = zoom === 1;
+        const total = pdfDoc ? pdfDoc.numPages : {total_pages};
+        pageTotal.textContent = "/ " + total;
+        pageInput.max = String(total);
+        pageInput.value = String(pageNum);
+        prevBtn.disabled = pageNum <= 1;
+        nextBtn.disabled = pageNum >= total;
       }}
 
       async function renderPage() {{
@@ -162,10 +227,10 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
         }}
         rendering = true;
         try {{
-          const targetPage = Math.min(Math.max(initialPage, 1), pdfDoc.numPages);
-          const page = await pdfDoc.getPage(targetPage);
+          pageNum = Math.min(Math.max(pageNum, 1), pdfDoc.numPages);
+          const page = await pdfDoc.getPage(pageNum);
           const base = page.getViewport({{ scale: 1 }});
-          const fitScale = Math.max(0.5, Math.min(1.5, (wrap.clientWidth - 32) / base.width));
+          const fitScale = Math.max(0.5, Math.min(1.4, (wrap.clientWidth - 32) / base.width));
           const viewport = page.getViewport({{ scale: fitScale * zoom }});
           const ctx = canvas.getContext("2d");
           canvas.width = viewport.width;
@@ -173,7 +238,7 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
           await page.render({{ canvasContext: ctx, viewport }}).promise;
           status.style.display = "none";
           canvas.style.display = "block";
-          updateZoomUi();
+          updateControls();
         }} catch (err) {{
           status.style.display = "block";
           status.textContent = "Could not render this page. Open the extracted text below.";
@@ -189,13 +254,28 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
 
       function setZoom(next) {{
         zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(next * 10) / 10));
-        updateZoomUi();
+        updateControls();
+        renderPage();
+      }}
+
+      function goToPage(next) {{
+        const total = pdfDoc ? pdfDoc.numPages : {total_pages};
+        pageNum = Math.min(total, Math.max(1, Number(next) || 1));
+        updateControls();
         renderPage();
       }}
 
       zoomOut.addEventListener("click", () => setZoom(zoom - STEP));
       zoomIn.addEventListener("click", () => setZoom(zoom + STEP));
       zoomFit.addEventListener("click", () => setZoom(1));
+      prevBtn.addEventListener("click", () => goToPage(pageNum - 1));
+      nextBtn.addEventListener("click", () => goToPage(pageNum + 1));
+      pageInput.addEventListener("change", () => goToPage(pageInput.value));
+      wrap.addEventListener("wheel", (event) => {{
+        if (!(event.ctrlKey || event.metaKey) || !pdfDoc) return;
+        event.preventDefault();
+        setZoom(zoom + (event.deltaY < 0 ? STEP : -STEP));
+      }}, {{ passive: false }});
       window.addEventListener("resize", () => renderPage());
 
       try {{
@@ -205,6 +285,7 @@ def render_pdf_canvas(pdf_bytes: bytes, page_number: int = 1, height: int = 640)
         pdfjsLib.getDocument({{ data: b64ToBytes(pdfB64) }}).promise
           .then((doc) => {{
             pdfDoc = doc;
+            updateControls();
             renderPage();
           }})
           .catch(() => {{
