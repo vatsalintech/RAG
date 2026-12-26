@@ -81,10 +81,13 @@
       );
       const files = citationFiles.length ? citationFiles : sourceFiles;
       const isMulti = item.scope === "all" || files.length > 1;
-      const locationMeta = isMulti && files.length
-        ? files.join(", ")
-        : (item.pages?.length ? `Pages ${item.pages.join(", ")}` : "");
-      const confidence = item.confidence?.label ? `Confidence: ${item.confidence.label}` : "";
+      const abstained = Boolean(item.abstained);
+      const locationMeta = abstained
+        ? ""
+        : (isMulti && files.length
+          ? files.join(", ")
+          : (item.pages?.length ? `Pages ${item.pages.join(", ")}` : ""));
+      const confidence = (!abstained && item.confidence?.label) ? `Confidence: ${item.confidence.label}` : "";
       const meta = [locationMeta, confidence].filter(Boolean).join(" · ");
       const citations = (item.citations || []).map((citation) => {
         const citeLabel = citation.filename

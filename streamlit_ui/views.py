@@ -80,7 +80,7 @@ def inject_styles() -> None:
             font-size: 0.96rem;
           }
 
-          /* Editorial white cards (.panel) */
+          /* White editorial cards (.panel) */
           [data-testid="stVerticalBlockBorderWrapper"] {
             background: #fffdf8 !important;
             border: 1px solid #d8d0c2 !important;
@@ -90,9 +90,11 @@ def inject_styles() -> None:
             overflow: hidden !important;
           }
           .askpdf-panel-title {
-            margin: 0 0 0.35rem 0;
+            margin: 0 !important;
+            padding: 0 !important;
             font-family: "Iowan Old Style", Palatino, Georgia, serif;
-            font-size: 1.2rem;
+            font-size: 1.22rem;
+            line-height: 1.2;
             color: #1c2430;
             white-space: nowrap;
           }
@@ -100,14 +102,82 @@ def inject_styles() -> None:
             text-align: right;
             color: #5d6876;
             font-size: 0.88rem;
-            padding-top: 0.25rem;
+            line-height: 1.2;
             white-space: nowrap;
           }
           .askpdf-legend {
-            margin: 0.4rem 0 0.15rem;
+            margin: 0.45rem 0 0.15rem;
             font-weight: 700;
             font-size: 0.92rem;
             color: #1c2430;
+          }
+
+          /* Hide overlapping Streamlit "Press Enter to submit form • 0/1000" text */
+          [data-testid="InputInstructions"] {
+            display: none !important;
+          }
+
+          /* Unified Documents file cards */
+          [class*="st-key-doc_row_"] {
+            background: #ffffff !important;
+            border: 1px solid #d8d0c2 !important;
+            border-radius: 12px !important;
+            padding: 2px 4px !important;
+            margin-bottom: 6px !important;
+          }
+          [class*="st-key-doc_row_active_"] {
+            background: #1f4e5f !important;
+            border: 1px solid #1f4e5f !important;
+            color: #ffffff !important;
+          }
+          [class*="st-key-doc_row_"] [data-testid="stHorizontalBlock"] {
+            gap: 2px !important;
+          }
+          [class*="st-key-doc_row_"] button {
+            background: transparent !important;
+            border: 0 !important;
+            box-shadow: none !important;
+            min-height: 32px !important;
+            padding: 4px 6px !important;
+            border-radius: 8px !important;
+            color: #1c2430 !important;
+          }
+          [class*="st-key-doc_row_"] button:hover {
+            background: #f4eee3 !important;
+          }
+          [class*="st-key-doc_row_active_"] button,
+          [class*="st-key-doc_row_active_"] button p {
+            color: #ffffff !important;
+          }
+          [class*="st-key-doc_row_active_"] button:hover {
+            background: rgba(255, 255, 255, 0.14) !important;
+          }
+          [class*="st-key-select_"] button {
+            display: flex !important;
+            justify-content: flex-start !important;
+            text-align: left !important;
+          }
+          [class*="st-key-select_"] button p {
+            width: 100% !important;
+            text-align: left !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            font-size: 0.88rem !important;
+            margin: 0 !important;
+          }
+          [class*="st-key-del_"] button,
+          [class*="st-key-del_"] button p {
+            color: #c43434 !important;
+            padding: 4px 2px !important;
+          }
+          [class*="st-key-doc_row_active_"] [class*="st-key-del_"] button,
+          [class*="st-key-doc_row_active_"] [class*="st-key-del_"] button p {
+            color: #ffb4b4 !important;
+          }
+          [class*="st-key-info_"] button {
+            padding: 4px 2px !important;
+            font-weight: 600 !important;
           }
 
           /* Empty state: single unified dashed dropzone card */
@@ -187,6 +257,11 @@ def inject_styles() -> None:
             font-size: 0.88rem !important;
           }
           button[kind="secondary"]:hover { background: #f4eee3 !important; }
+          [class*="st-key-chat_scope_"] button {
+            min-height: 34px !important;
+            padding: 0.3rem 0.5rem !important;
+            font-size: 0.86rem !important;
+          }
           [class*="st-key-generate_summary_btn"] button,
           [class*="st-key-open_chat_btn"] button,
           [class*="st-key-ask_form_submit"] button,
@@ -195,6 +270,12 @@ def inject_styles() -> None:
             border: 1px solid #c45c26 !important;
             color: #ffffff !important;
             border-radius: 12px !important;
+            min-height: 38px !important;
+          }
+          [class*="st-key-generate_summary_btn"] button p,
+          [class*="st-key-open_chat_btn"] button p,
+          [data-testid="stFormSubmitButton"] button p {
+            color: #ffffff !important;
           }
           [class*="st-key-generate_summary_btn"] button:hover,
           [class*="st-key-open_chat_btn"] button:hover,
@@ -202,29 +283,32 @@ def inject_styles() -> None:
             background: #ab4e1f !important;
             border-color: #ab4e1f !important;
           }
-          [class*="st-key-select_"] button {
-            text-align: left !important;
-            justify-content: flex-start !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            white-space: nowrap !important;
+          [data-testid="stForm"] {
+            border: 0 !important;
+            padding: 4px 0 0 !important;
+            background: transparent !important;
           }
-          [class*="st-key-del_"] button {
-            color: #c43434 !important;
-            padding: 0.42rem 0.25rem !important;
-          }
-          [class*="st-key-info_"] button {
-            padding: 0.42rem 0.25rem !important;
+          [data-testid="stForm"] input {
+            border-radius: 12px !important;
+            border: 1px solid #d8d0c2 !important;
+            background: #ffffff !important;
+            color: #1c2430 !important;
+            padding: 0.45rem 0.7rem !important;
           }
 
           /* File info card */
           .askpdf-doc-info {
             background: #f7f3eb;
-            border: 1px solid #d8d0c2;
-            border-radius: 10px;
-            padding: 8px 12px;
-            margin: 0 0 6px;
-            font-size: 0.84rem;
+            border-top: 1px solid #e5ddd0;
+            border-radius: 0 0 10px 10px;
+            padding: 6px 10px 8px;
+            margin: 2px 0 2px;
+            font-size: 0.82rem;
+          }
+          .askpdf-doc-info.active {
+            background: rgba(255, 255, 255, 0.1);
+            border-top-color: rgba(255, 255, 255, 0.18);
+            color: #ffffff;
           }
           .askpdf-doc-info div {
             display: flex;
@@ -232,37 +316,42 @@ def inject_styles() -> None:
             padding: 2px 0;
           }
           .askpdf-doc-info span { color: #5d6876; }
+          .askpdf-doc-info.active span { color: rgba(255, 255, 255, 0.8); }
 
           /* Summary & chat */
           .askpdf-meta {
             color: #5d6876;
-            font-size: 0.9rem;
-            margin: 0.15rem 0 0.7rem;
+            font-size: 0.88rem;
+            margin: 0.1rem 0 0.65rem;
           }
           .askpdf-summary-text {
             line-height: 1.65;
-            font-size: 1rem;
+            font-size: 0.98rem;
             color: #1c2430;
             margin-bottom: 1rem;
           }
           .askpdf-msg-user {
-            background: #efe7d8;
+            background: #e9dfd0;
+            border: 1px solid #dfd3bf;
             border-radius: 14px;
-            padding: 10px 12px;
-            margin-bottom: 8px;
-            line-height: 1.5;
+            padding: 9px 12px;
+            margin: 8px 0 6px;
+            line-height: 1.48;
+            color: #1c2430;
           }
           .askpdf-msg-assistant {
-            background: #f7f3eb;
+            background: #f2ece0;
+            border: 1px solid #e4dccd;
             border-radius: 14px;
-            padding: 10px 12px;
-            margin-bottom: 6px;
-            line-height: 1.5;
+            padding: 9px 12px;
+            margin: 0 0 4px;
+            line-height: 1.48;
+            color: #1c2430;
           }
           .askpdf-cite {
             color: #5d6876;
-            font-size: 0.84rem;
-            margin: 0.25rem 0;
+            font-size: 0.82rem;
+            margin: 0.15rem 0 0.35rem;
           }
           [data-testid="stFileUploader"] section {
             background: #f7f3eb !important;
@@ -418,7 +507,7 @@ def render_results_column(active: Dict) -> None:
         stem = "all-pdfs" if (result and result.get("scope") == "all") else active["filename"].rsplit(".", 1)[0]
 
         st.markdown('<h2 class="askpdf-panel-title" style="margin-top:0.2rem;">Summary</h2>', unsafe_allow_html=True)
-        b_copy, b_txt, b_pdf = st.columns([0.9, 1.25, 1.25], gap="small")
+        b_copy, b_txt, b_pdf = st.columns([0.9, 1.25, 1.25], gap="small", vertical_alignment="center")
         with b_copy:
             if result:
                 _render_copy_button(result["summary"])
@@ -441,35 +530,37 @@ def render_results_column(active: Dict) -> None:
             use_container_width=True,
         )
 
-        if not result:
-            st.markdown('<p class="askpdf-meta">Generate a summary to see results here.</p>', unsafe_allow_html=True)
-            return
+        # Fixed scrollable body so Summary matches Preview height cleanly
+        with st.container(height=535, border=False):
+            if not result:
+                st.markdown('<p class="askpdf-meta">Generate a summary to see results here.</p>', unsafe_allow_html=True)
+                return
 
-        scope_val = result.get("scope", "document")
-        if scope_val == "all":
-            scope_label = "all uploaded PDFs"
-        elif scope_val == "document":
-            scope_label = "this document"
-        elif scope_val == "page":
-            scope_label = f"page {result['pages'][0]}"
-        else:
-            scope_label = f"pages {', '.join(str(p) for p in result.get('pages') or [])}"
+            scope_val = result.get("scope", "document")
+            if scope_val == "all":
+                scope_label = "all uploaded PDFs"
+            elif scope_val == "document":
+                scope_label = "this document"
+            elif scope_val == "page":
+                scope_label = f"page {result['pages'][0]}"
+            else:
+                scope_label = f"pages {', '.join(str(p) for p in result.get('pages') or [])}"
 
-        mode_label = f" · chunked ({result.get('chunkCount')} parts)" if result.get("mode") == "chunked" else ""
-        words_label = f" · {result['generatedWordCount']} words" if result.get("generatedWordCount") else ""
-        st.markdown(
-            f'<div class="askpdf-meta">{html.escape(result["length"])} summary of {html.escape(scope_label)} '
-            f'· Gemini{html.escape(mode_label)}{html.escape(words_label)}</div>',
-            unsafe_allow_html=True,
-        )
-        escaped_summary = html.escape(result["summary"]).replace("\n", "<br>")
-        st.markdown(f'<div class="askpdf-summary-text">{escaped_summary}</div>', unsafe_allow_html=True)
+            mode_label = f" · chunked ({result.get('chunkCount')} parts)" if result.get("mode") == "chunked" else ""
+            words_label = f" · {result['generatedWordCount']} words" if result.get("generatedWordCount") else ""
+            st.markdown(
+                f'<div class="askpdf-meta">{html.escape(result["length"])} summary of {html.escape(scope_label)} '
+                f'· Gemini{html.escape(mode_label)}{html.escape(words_label)}</div>',
+                unsafe_allow_html=True,
+            )
+            escaped_summary = html.escape(result["summary"]).replace("\n", "<br>")
+            st.markdown(f'<div class="askpdf-summary-text">{escaped_summary}</div>', unsafe_allow_html=True)
 
-        takeaways = result.get("takeaways") or []
-        if takeaways:
-            st.markdown("#### Important takeaways")
-            for item in takeaways:
-                st.markdown(f"- {item}")
+            takeaways = result.get("takeaways") or []
+            if takeaways:
+                st.markdown("#### Important takeaways")
+                for item in takeaways:
+                    st.markdown(f"- {item}")
 
 
 def _render_chat_drawer(active: Dict) -> None:
@@ -477,7 +568,7 @@ def _render_chat_drawer(active: Dict) -> None:
     scope = st.session_state["chat_scope"]
     history = st.session_state["library_chat_history"] if scope == "all" else active["chatHistory"]
 
-    h_title, h_clear, h_close = st.columns([2.2, 1, 1], gap="small")
+    h_title, h_clear, h_close = st.columns([2.2, 1, 1], gap="small", vertical_alignment="center")
     heading = "Ask all PDFs" if scope == "all" else "Ask this PDF"
     h_title.markdown(f'<h2 class="askpdf-panel-title">{heading}</h2>', unsafe_allow_html=True)
     if h_clear.button("Clear", key="clear_chat_btn", disabled=not history, use_container_width=True):
@@ -509,7 +600,7 @@ def _render_chat_drawer(active: Dict) -> None:
         st.session_state["chat_scope"] = "all"
         st.rerun()
 
-    chat_box = st.container(height=420, border=False)
+    chat_box = st.container(height=465, border=False)
     with chat_box:
         redacted_history = redact_chat_history(history)
         if not redacted_history:
@@ -517,10 +608,13 @@ def _render_chat_drawer(active: Dict) -> None:
             st.markdown(f'<p class="askpdf-meta">{empty_msg}</p>', unsafe_allow_html=True)
         for item in redacted_history:
             text_html = html.escape(str(item.get("text") or "")).replace("\n", "<br>")
+            if not text_html:
+                continue
             if item.get("role") == "user":
                 st.markdown(f'<div class="askpdf-msg-user">{text_html}</div>', unsafe_allow_html=True)
                 continue
             st.markdown(f'<div class="askpdf-msg-assistant">{text_html}</div>', unsafe_allow_html=True)
+            abstained = bool(item.get("abstained"))
             citations = item.get("citations") or []
             sources = item.get("sources") or []
             files = list(
@@ -531,16 +625,20 @@ def _render_chat_drawer(active: Dict) -> None:
             )
             is_multi = item.get("scope") == "all" or len(files) > 1
             loc_meta = (
-                ", ".join(files)
-                if is_multi and files
-                else (f"Pages {', '.join(str(p) for p in item['pages'])}" if item.get("pages") else "")
+                ""
+                if abstained
+                else (
+                    ", ".join(files)
+                    if is_multi and files
+                    else (f"Pages {', '.join(str(p) for p in item['pages'])}" if item.get("pages") else "")
+                )
             )
-            conf_label = (item.get("confidence") or {}).get("label")
+            conf_label = None if abstained else (item.get("confidence") or {}).get("label")
             conf_meta = f"Confidence: {conf_label}" if conf_label else ""
             meta = " · ".join(part for part in (loc_meta, conf_meta) if part)
             if meta:
                 st.markdown(f'<p class="askpdf-cite">{html.escape(meta)}</p>', unsafe_allow_html=True)
-            if citations:
+            if citations and not abstained:
                 with st.expander(f"Show citations ({len(citations)})", expanded=False):
                     for cite in citations:
                         label = f"{cite['filename']} · p. {cite.get('page')}" if cite.get("filename") else f"p. {cite.get('page')}"
@@ -554,7 +652,7 @@ def _render_chat_drawer(active: Dict) -> None:
 
     placeholder = "Ask a question across all uploaded PDFs" if scope == "all" else "Ask a question about this PDF"
     with st.form("ask_form", clear_on_submit=True):
-        f_in, f_btn = st.columns([3.8, 1.1], gap="small")
+        f_in, f_btn = st.columns([3.8, 1.1], gap="small", vertical_alignment="center")
         question = f_in.text_input("Question", placeholder=placeholder, label_visibility="collapsed", max_chars=1000)
         submitted = f_btn.form_submit_button("Ask", type="primary", use_container_width=True)
     if submitted and question and question.strip():

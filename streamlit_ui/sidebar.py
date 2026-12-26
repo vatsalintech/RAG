@@ -29,7 +29,7 @@ def render_left_column(active: Dict) -> None:
 
     # Documents panel
     with st.container(border=True):
-        head_l, head_r = st.columns([2.4, 1], gap="small")
+        head_l, head_r = st.columns([2.4, 1], gap="small", vertical_alignment="center")
         head_l.markdown('<h2 class="askpdf-panel-title">Documents</h2>', unsafe_allow_html=True)
         head_r.markdown(
             f'<div class="askpdf-panel-count">{len(docs)} / {MAX_FILES}</div>',
@@ -40,40 +40,54 @@ def render_left_column(active: Dict) -> None:
         for doc in docs:
             is_active = doc["id"] == active["id"]
             info_open = doc["id"] in open_info
-            c_name, c_info, c_del = st.columns([4.2, 0.9, 0.9], gap="small")
-            if c_name.button(
-                doc["filename"],
-                key=f"select_{doc['id']}",
-                type="primary" if is_active else "secondary",
-                use_container_width=True,
-            ):
-                if not is_active:
-                    st.session_state["active_doc_id"] = doc["id"]
-                    st.session_state["preview_page"] = 1
-                    st.session_state["selected_pages"] = [1]
+            row_key = f"doc_row_active_{doc['id']}" if is_active else f"doc_row_{doc['id']}"
+            with st.container(key=row_key):
+                c_name, c_info, c_del = st.columns([4.4, 0.85, 0.85], gap="small", vertical_alignment="center")
+                if c_name.button(
+                    doc["filename"],
+                    key=f"select_{doc['id']}",
+                    help=doc["filename"],
+                    use_container_width=True,
+                ):
+                    if not is_active:
+                        st.session_state["active_doc_id"] = doc["id"]
+                        st.session_state["preview_page"] = 1
+                        st.session_state["selected_pages"] = [1]
+                        st.rerun()
+                if c_info.button(
+                    "i",
+                    key=f"info_{doc['id']}",
+                    help=f"Show details for {doc['filename']}",
+                    use_container_width=True,
+                ):
+                    if info_open:
+                        open_info.discard(doc["id"])
+                    else:
+                        open_info.add(doc["id"])
                     st.rerun()
-            if c_info.button("i", key=f"info_{doc['id']}", help=f"Show details for {doc['filename']}", use_container_width=True):
+                if c_del.button(
+                    "✕",
+                    key=f"del_{doc['id']}",
+                    help=f"Remove {doc['filename']}",
+                    use_container_width=True,
+                ):
+                    remove_document(doc["id"])
+                    st.rerun()
+
                 if info_open:
-                    open_info.discard(doc["id"])
-                else:
-                    open_info.add(doc["id"])
-                st.rerun()
-            if c_del.button("✕", key=f"del_{doc['id']}", help=f"Remove {doc['filename']}", use_container_width=True):
-                remove_document(doc["id"])
-                st.rerun()
+                    page_label = "1 page" if doc["pageCount"] == 1 else f"{doc['pageCount']} pages"
+                    info_cls = "askpdf-doc-info active" if is_active else "askpdf-doc-info"
+                    st.markdown(
+                        f'<div class="{info_cls}">'
+                        f'<div><span>Pages</span><strong>{html.escape(page_label)}</strong></div>'
+                        f'<div><span>Extracted words</span><strong>{doc["totalWords"]}</strong></div>'
+                        f'<div><span>File size</span><strong>{html.escape(doc["sizeLabel"])}</strong></div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
 
-            if info_open:
-                page_label = "1 page" if doc["pageCount"] == 1 else f"{doc['pageCount']} pages"
-                st.markdown(
-                    f'<div class="askpdf-doc-info">'
-                    f'<div><span>Pages</span><strong>{html.escape(page_label)}</strong></div>'
-                    f'<div><span>Extracted words</span><strong>{doc["totalWords"]}</strong></div>'
-                    f'<div><span>File size</span><strong>{html.escape(doc["sizeLabel"])}</strong></div>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-
-        act_l, act_r = st.columns(2, gap="small")
+        st.markdown('<div style="height:6px"></div>', unsafe_allow_html=True)
+        act_l, act_r = st.columns(2, gap="small", vertical_alignment="center")
         if act_r.button("Remove all", key="remove_all_btn", use_container_width=True):
             clear_all_documents()
             st.rerun()
@@ -146,7 +160,7 @@ def render_left_column(active: Dict) -> None:
                 st.session_state["summary_length"] = key
                 st.rerun()
 
-        st.write("")
+        st.markdown('<div style="height:6px"></div>', unsafe_allow_html=True)
         if st.button("Generate summary", key="generate_summary_btn", type="primary", use_container_width=True):
             if scope == "pages" and not selected_pages:
                 st.error("Select at least one page to summarize.")
