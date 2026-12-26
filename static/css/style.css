@@ -456,6 +456,8 @@ legend {
 .chat-drawer .panel-head { align-items: flex-start; }
 .chat-drawer h2 { margin-bottom: 4px; }
 .chat-actions { display: flex; gap: 6px; }
+.chat-scope-toggle { grid-template-columns: repeat(2, 1fr); margin-bottom: 10px; }
+.chat-scope-toggle button { padding: 7px 10px; font-size: 0.9rem; }
 #rag-status { margin: 0; font-size: 0.88rem; }
 .chat-log {
   display: grid;

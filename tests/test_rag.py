@@ -1,7 +1,7 @@
 import gemini_client
 import rag
 import summarizer
-from rag import RagError, ask_document, chunk_pages, cosine_similarity, retrieve_chunks
+from rag import RagError, ask_document, chunk_pages, combine_indices, cosine_similarity, retrieve_chunks
 
 
 def test_chunk_pages_keeps_page_numbers_and_overlap():
@@ -67,6 +67,50 @@ def test_rag_shares_pacer_and_handles_daily_quota(monkeypatch):
         assert exc.status_code == 429
         assert "daily" in exc.message.lower()
     assert paced == [("hello world", 100)]
+
+
+def test_combine_indices_and_multi_pdf_ask_preserve_filenames(monkeypatch):
+    docs = [
+        {
+            "id": "doc-a",
+            "filename": "alpha.pdf",
+            "index": {
+                "embedModel": "test-embed",
+                "chunks": [{"page": 1, "text": "Alpha trial had 42 students.", "embedding": [1.0, 0.0]}],
+            },
+        },
+        {
+            "id": "doc-b",
+            "filename": "beta.pdf",
+            "index": {
+                "embedModel": "test-embed",
+                "chunks": [{"page": 2, "text": "Beta report had 18 teachers.", "embedding": [0.95, 0.1]}],
+            },
+        },
+    ]
+    combined = combine_indices(docs)
+    assert combined["chunkCount"] == 2
+    assert combined["documentCount"] == 2
+    assert combined["filenames"] == ["alpha.pdf", "beta.pdf"]
+
+    monkeypatch.setattr(rag, "embed_texts", lambda texts, task_type: [[0.98, 0.05]])
+    monkeypatch.setattr(
+        rag,
+        "answer_question",
+        lambda question, chunks, history=None: {
+            "answer": "Alpha trial had 42 students and beta report had 18 teachers.",
+            "pages": [1, 2],
+            "citations": [
+                {"filename": "alpha.pdf", "page": 1, "quote": "Alpha trial had 42 students."},
+                {"filename": "beta.pdf", "page": 2, "quote": "Beta report had 18 teachers."},
+            ],
+        },
+    )
+    result = ask_document(combined, "How many students and teachers were reported?", scope="all")
+    assert result["scope"] == "all"
+    assert {item["filename"] for item in result["sources"]} == {"alpha.pdf", "beta.pdf"}
+    assert {item["filename"] for item in result["citations"]} == {"alpha.pdf", "beta.pdf"}
+    assert result["grounded"] is True
     assert result["confidence"]["label"] == "high"
 
 
@@ -179,3 +223,47 @@ def test_rag_shares_pacer_and_handles_daily_quota(monkeypatch):
         assert exc.status_code == 429
         assert "daily" in exc.message.lower()
     assert paced == [("hello world", 100)]
+
+
+def test_combine_indices_and_multi_pdf_ask_preserve_filenames(monkeypatch):
+    docs = [
+        {
+            "id": "doc-a",
+            "filename": "alpha.pdf",
+            "index": {
+                "embedModel": "test-embed",
+                "chunks": [{"page": 1, "text": "Alpha trial had 42 students.", "embedding": [1.0, 0.0]}],
+            },
+        },
+        {
+            "id": "doc-b",
+            "filename": "beta.pdf",
+            "index": {
+                "embedModel": "test-embed",
+                "chunks": [{"page": 2, "text": "Beta report had 18 teachers.", "embedding": [0.95, 0.1]}],
+            },
+        },
+    ]
+    combined = combine_indices(docs)
+    assert combined["chunkCount"] == 2
+    assert combined["documentCount"] == 2
+    assert combined["filenames"] == ["alpha.pdf", "beta.pdf"]
+
+    monkeypatch.setattr(rag, "embed_texts", lambda texts, task_type: [[0.98, 0.05]])
+    monkeypatch.setattr(
+        rag,
+        "answer_question",
+        lambda question, chunks, history=None: {
+            "answer": "Alpha trial had 42 students and beta report had 18 teachers.",
+            "pages": [1, 2],
+            "citations": [
+                {"filename": "alpha.pdf", "page": 1, "quote": "Alpha trial had 42 students."},
+                {"filename": "beta.pdf", "page": 2, "quote": "Beta report had 18 teachers."},
+            ],
+        },
+    )
+    result = ask_document(combined, "How many students and teachers were reported?", scope="all")
+    assert result["scope"] == "all"
+    assert {item["filename"] for item in result["sources"]} == {"alpha.pdf", "beta.pdf"}
+    assert {item["filename"] for item in result["citations"]} == {"alpha.pdf", "beta.pdf"}
+    assert result["grounded"] is True

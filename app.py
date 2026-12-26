@@ -19,8 +19,15 @@ from storage import ACTIVE_PROGRESS, INTERRUPTED_MESSAGE
 from storage import cleanup_expired, delete_document as delete_stored_document
 from storage import interrupted_progress, load_all_documents, load_document
 from storage import save_document, save_index, save_meta, store_dir
-from cache import invalidate_query_cache, load_query_cache, save_query_cache
-from rag import RagError, ask_document, build_index, pages_text
+from cache import (
+    invalidate_library_query_cache,
+    invalidate_query_cache,
+    load_library_query_cache,
+    load_query_cache,
+    save_library_query_cache,
+    save_query_cache,
+)
+from rag import RagError, ask_document, build_index, combine_indices, pages_text
 from rag import _chat_model, _embed_model
 from security import SecurityError, redact_chat_history, redact_pages, redact_result
 from summarizer import SummarizerError, summarize_library, summarize_pages
@@ -42,6 +49,8 @@ VALID_SCOPES = {"document", "page", "pages", "all"}
 STORE_LOCK = threading.Lock()
 LIBRARY_LOCK = threading.Lock()
 LIBRARY_RESULT: Dict | None = None
+LIBRARY_CHAT_HISTORY: List[Dict] = []
+VALID_CHAT_SCOPES = {"document", "all"}
 
 
 def error_response(message: str, status_code: int = 400):
@@ -100,6 +109,7 @@ def load_persisted_documents() -> None:
             document["ragStatus"] = "pending"
     DOCUMENTS.update(loaded)
     load_library_result()
+    load_library_chat_history()
     for document in list(DOCUMENTS.values()):
         ensure_index(document)
 
@@ -176,6 +186,7 @@ def public_document(document: Dict) -> Dict:
         "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
         "ragError": document.get("ragError"),
         "chatHistory": redact_chat_history(document.get("chatHistory") or []),
+        "libraryChatHistory": redact_chat_history(LIBRARY_CHAT_HISTORY),
         "libraryResult": redact_result(LIBRARY_RESULT),
     }
 
@@ -304,6 +315,35 @@ def save_library_result(result: Dict | None) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, ensure_ascii=True, indent=2), encoding="utf-8")
+
+
+def _library_chat_path():
+    return store_dir() / "library-chat.json"
+
+
+def load_library_chat_history() -> None:
+    global LIBRARY_CHAT_HISTORY
+    path = _library_chat_path()
+    if not path.is_file():
+        LIBRARY_CHAT_HISTORY = []
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        LIBRARY_CHAT_HISTORY = []
+        return
+    LIBRARY_CHAT_HISTORY = data if isinstance(data, list) else []
+
+
+def save_library_chat_history(history: List[Dict]) -> None:
+    global LIBRARY_CHAT_HISTORY
+    LIBRARY_CHAT_HISTORY = list(history[-20:])
+    path = _library_chat_path()
+    if not LIBRARY_CHAT_HISTORY:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(LIBRARY_CHAT_HISTORY, ensure_ascii=True, indent=2), encoding="utf-8")
 
 
 def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> None:
@@ -522,6 +562,9 @@ def delete_document(doc_id: str):
     delete_stored_document(doc_id)
     JOB_LOCKS.pop(doc_id, None)
     INDEX_LOCKS.pop(doc_id, None)
+    invalidate_library_query_cache()
+    if not DOCUMENTS and not load_all_documents():
+        save_library_chat_history([])
     if not existed:
         return error_response("This document is no longer available.", 404)
     return jsonify({"ok": True})
@@ -642,14 +685,36 @@ def export_summary(doc_id: str):
         return error_response(exc.message, exc.status_code)
 
 
+def _assistant_history_entry(result: Dict) -> Dict:
+    return {
+        "role": "assistant",
+        "text": result["answer"],
+        "scope": result.get("scope") or "document",
+        "pages": result.get("pages") or [],
+        "sources": result.get("sources") or [],
+        "citations": result.get("citations") or [],
+        "confidence": result.get("confidence"),
+        "abstained": result.get("abstained"),
+        "contradictions": result.get("contradictions") or [],
+        "grounded": result.get("grounded"),
+    }
+
+
 @app.route("/api/documents/<doc_id>/chat", methods=["DELETE"])
 def clear_chat_route(doc_id: str):
     try:
         document = get_document(doc_id)
+        payload = request.get_json(silent=True) or {}
+        scope = str(request.args.get("scope") or payload.get("scope") or "document").strip().lower()
+        if scope not in VALID_CHAT_SCOPES:
+            raise PdfError("Choose a valid question scope: this PDF or all PDFs.")
+        if scope == "all":
+            save_library_chat_history([])
+            return jsonify({"ok": True, "scope": "all", "chatHistory": []})
         document["chatHistory"] = []
         document["lastAccessedAt"] = _now()
         persist_meta(document)
-        return jsonify({"ok": True, "chatHistory": []})
+        return jsonify({"ok": True, "scope": "document", "chatHistory": []})
     except PdfError as exc:
         return error_response(exc.message, exc.status_code)
 
@@ -660,6 +725,50 @@ def ask_document_route(doc_id: str):
         document = get_document(doc_id)
         payload = request.get_json(silent=True) or {}
         question = str(payload.get("question") or "").strip()
+        scope = str(payload.get("scope") or "document").strip().lower()
+        if scope not in VALID_CHAT_SCOPES:
+            raise RagError("Choose a valid question scope: this PDF or all PDFs.", 400)
+
+        if scope == "all":
+            documents = _current_documents()
+            for item in documents:
+                ensure_index(item)
+            ready_docs = [
+                item for item in documents if item.get("ragStatus") == "ready" and item.get("index")
+            ]
+            if not ready_docs:
+                if any(item.get("ragStatus") in {"pending", "indexing"} for item in documents):
+                    raise RagError("Your PDFs are still being prepared for questions. Try again in a moment.", 409)
+                raise RagError("None of the uploaded PDFs are ready for questions.", 503)
+            combined_index = combine_indices(ready_docs)
+            combined_text = "\n".join(pages_text(item.get("pages") or []) for item in ready_docs)
+            cache = load_library_query_cache(combined_index, _chat_model(), _embed_model())
+            result = ask_document(
+                combined_index,
+                question,
+                cache=cache,
+                history=LIBRARY_CHAT_HISTORY,
+                document_text=combined_text,
+                scope="all",
+            )
+            save_library_query_cache(cache)
+            history = list(LIBRARY_CHAT_HISTORY)
+            history.append({"role": "user", "text": question, "scope": "all"})
+            history.append(_assistant_history_entry(result))
+            save_library_chat_history(history)
+            document["lastAccessedAt"] = _now()
+            persist_meta(document)
+            return jsonify(
+                {
+                    "ok": True,
+                    "scope": "all",
+                    "result": result,
+                    "readyCount": len(ready_docs),
+                    "totalCount": len(documents),
+                    "chatHistory": redact_chat_history(LIBRARY_CHAT_HISTORY),
+                }
+            )
+
         ensure_index(document)
         if document.get("ragStatus") != "ready" or not document.get("index"):
             if document.get("ragStatus") == "error":
@@ -675,26 +784,15 @@ def ask_document_route(doc_id: str):
         )
         save_query_cache(doc_id, cache)
         history = list(document.get("chatHistory") or [])
-        history.append({"role": "user", "text": question})
-        history.append(
-            {
-                "role": "assistant",
-                "text": result["answer"],
-                "pages": result.get("pages") or [],
-                "sources": result.get("sources") or [],
-                "citations": result.get("citations") or [],
-                "confidence": result.get("confidence"),
-                "abstained": result.get("abstained"),
-                "contradictions": result.get("contradictions") or [],
-                "grounded": result.get("grounded"),
-            }
-        )
+        history.append({"role": "user", "text": question, "scope": "document"})
+        history.append(_assistant_history_entry(result))
         document["chatHistory"] = history[-20:]
         document["lastAccessedAt"] = _now()
         persist_meta(document)
         return jsonify(
             {
                 "ok": True,
+                "scope": "document",
                 "result": result,
                 "chatHistory": redact_chat_history(document["chatHistory"]),
             }

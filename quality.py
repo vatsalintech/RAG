@@ -103,21 +103,33 @@ def find_contradictions(chunks: Sequence[Dict]) -> List[Dict]:
     conflicts = []
     for chunk in chunks:
         text = str(chunk.get("text") or "")
+        filename = chunk.get("filename")
         for prev, number, noun in CLAIM_RE.findall(text):
             key = (prev.lower(), noun.lower())
             current = {
                 "page": chunk.get("page"),
+                "filename": filename,
                 "value": number,
                 "phrase": f"{prev} {number} {noun}",
             }
             previous = seen.get(key)
             if previous and previous["value"] != number:
+                prev_loc = (
+                    f"{previous['filename']} page {previous['page']}"
+                    if previous.get("filename")
+                    else f"Page {previous['page']}"
+                )
+                curr_loc = (
+                    f"{current['filename']} page {current['page']}"
+                    if current.get("filename")
+                    else f"page {current['page']}"
+                )
                 conflicts.append(
                     {
                         "pages": sorted({previous["page"], current["page"]}),
                         "detail": (
-                            f"Page {previous['page']} says '{previous['phrase']}', "
-                            f"but page {current['page']} says '{current['phrase']}'."
+                            f"{prev_loc} says '{previous['phrase']}', "
+                            f"but {curr_loc} says '{current['phrase']}'."
                         ),
                     }
                 )
@@ -180,6 +192,15 @@ def _citation_supports_answer(quote: str, answer: str) -> bool:
     )
 
 
+def _chunk_source_fields(chunk: Dict) -> Dict:
+    extra = {}
+    if chunk.get("docId"):
+        extra["docId"] = chunk["docId"]
+    if chunk.get("filename"):
+        extra["filename"] = chunk["filename"]
+    return extra
+
+
 def build_citations(
     chunks: Sequence[Dict],
     pages: Sequence[int] | None = None,
@@ -188,6 +209,8 @@ def build_citations(
 ) -> List[Dict]:
     citations: List[Dict] = []
     seen = set()
+    doc_ids = {chunk.get("docId") or chunk.get("filename") for chunk in chunks if chunk.get("docId") or chunk.get("filename")}
+    multi_doc = len(doc_ids) > 1
 
     for item in model_citations or []:
         quote = str(item.get("quote") or "").strip()
@@ -195,11 +218,12 @@ def build_citations(
         if not chunk or not _citation_supports_answer(quote, answer):
             continue
         page = item.get("page") if item.get("page") is not None else chunk.get("page")
-        key = (page, _normalize(quote)[:80])
+        source_fields = _chunk_source_fields(chunk)
+        key = (source_fields.get("docId") or source_fields.get("filename") or "", page, _normalize(quote)[:80])
         if key in seen:
             continue
         seen.add(key)
-        citations.append({"page": page, "quote": quote[:QUOTE_LIMIT]})
+        citations.append({"page": page, "quote": quote[:QUOTE_LIMIT], **source_fields})
         if len(citations) >= CITATION_LIMIT:
             return citations
 
@@ -207,19 +231,28 @@ def build_citations(
     ranked = []
     for chunk in chunks:
         page = chunk.get("page")
-        if wanted and page not in wanted:
+        if wanted and not multi_doc and page not in wanted:
             continue
         snippet = _snippet_for_answer(str(chunk.get("text") or ""), answer)
         if not snippet or not _citation_supports_answer(snippet, answer):
             continue
-        ranked.append({"page": page, "quote": snippet, "score": float(chunk.get("score") or 0.0)})
+        source_fields = _chunk_source_fields(chunk)
+        ranked.append(
+            {
+                "page": page,
+                "quote": snippet,
+                "score": float(chunk.get("score") or 0.0),
+                **source_fields,
+            }
+        )
     ranked.sort(key=lambda item: item["score"], reverse=True)
     for item in ranked:
-        key = (item["page"], _normalize(item["quote"])[:80])
+        source_fields = _chunk_source_fields(item)
+        key = (source_fields.get("docId") or source_fields.get("filename") or "", item["page"], _normalize(item["quote"])[:80])
         if key in seen:
             continue
         seen.add(key)
-        citations.append({"page": item["page"], "quote": item["quote"]})
+        citations.append({"page": item["page"], "quote": item["quote"], **source_fields})
         if len(citations) >= CITATION_LIMIT:
             break
     return citations

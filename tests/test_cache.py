@@ -2,6 +2,7 @@ import rag
 from cache import (
     empty_query_cache,
     get_cached_embedding,
+    index_content_hash,
     invalidate_query_cache,
     load_query_cache,
     save_query_cache,
@@ -142,6 +143,16 @@ def test_query_cache_invalidates_when_index_changes(tmp_path, monkeypatch):
     }
     reloaded_page_change = load_query_cache("doc1", reindexed_page_change, "chat", "test-embed")
     assert reloaded_page_change["entries"] == []
+
+    doc_a = {
+        **INDEX,
+        "chunks": [{"docId": "a", "page": 5, "text": "The trial included 42 students.", "embedding": [1.0, 0.0]}],
+    }
+    doc_b = {
+        **INDEX,
+        "chunks": [{"docId": "b", "page": 5, "text": "The trial included 42 students.", "embedding": [1.0, 0.0]}],
+    }
+    assert index_content_hash(doc_a) != index_content_hash(doc_b)
 
     invalidate_query_cache("doc1")
     assert load_query_cache("doc1", INDEX, "chat", "test-embed")["entries"] == []

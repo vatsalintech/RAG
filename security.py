@@ -201,6 +201,14 @@ def redact_chat_history(history: Iterable[Dict]) -> List[Dict]:
             sources.append(source_item)
         if sources:
             entry["sources"] = sources
+        citations = []
+        for citation in entry.get("citations") or []:
+            citation_item = dict(citation)
+            if citation_item.get("quote"):
+                citation_item["quote"] = redact_secrets(str(citation_item["quote"]))
+            citations.append(citation_item)
+        if citations:
+            entry["citations"] = citations
         cleaned.append(entry)
     return cleaned
 

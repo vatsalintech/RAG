@@ -43,6 +43,7 @@ from security import (
 CHUNK_CHARS = 900
 CHUNK_OVERLAP = 160
 TOP_K = 4
+LIBRARY_TOP_K = 6
 EMBED_BATCH_SIZE = 8
 HISTORY_TURNS = 6
 FOLLOWUP_RE = re.compile(
@@ -175,6 +176,15 @@ def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
     return dot / (left_norm * right_norm)
 
 
+def _source_meta(chunk: Dict) -> Dict:
+    meta = {}
+    if chunk.get("docId"):
+        meta["docId"] = chunk["docId"]
+    if chunk.get("filename"):
+        meta["filename"] = chunk["filename"]
+    return meta
+
+
 def retrieve_chunks(
     index: Dict,
     question: str,
@@ -197,6 +207,7 @@ def retrieve_chunks(
                 "page": item["page"],
                 "text": item["text"],
                 "score": round(float(item["score"]), 4),
+                **_source_meta(item),
             }
         )
     return selected
@@ -320,17 +331,44 @@ def answer_question(
 ) -> Dict:
     excerpts = []
     injected = False
+    has_filenames = any(chunk.get("filename") for chunk in chunks)
+    distinct_docs = {
+        chunk.get("docId") or chunk.get("filename")
+        for chunk in chunks
+        if chunk.get("docId") or chunk.get("filename")
+    }
+    multi_doc = len(distinct_docs) > 1 or has_filenames
     for chunk in chunks:
-        excerpts.append(f"[Page {chunk['page']}]\n{redact_secrets(chunk['text'])}")
+        label = (
+            f"[{chunk['filename']} · Page {chunk['page']}]"
+            if chunk.get("filename")
+            else f"[Page {chunk['page']}]"
+        )
+        excerpts.append(f"{label}\n{redact_secrets(chunk['text'])}")
         if chunk.get("securityFlags"):
             injected = True
     conversation = format_history(history)
+    scope_intro = (
+        "You answer questions across uploaded PDFs using only the excerpts below.\n"
+        if multi_doc
+        else "You answer questions about one PDF using only the excerpts below.\n"
+    )
+    citation_shape = (
+        '  "citations": [{"filename": "doc.pdf", "page": 1, "quote": "short supporting quote"}]\n'
+        if multi_doc
+        else '  "citations": [{"page": 1, "quote": "short supporting quote"}]\n'
+    )
     prompt = (
-        "You answer questions about one PDF using only the excerpts below.\n"
-        "Use only facts that appear in the excerpts. Do not invent, guess, or add outside knowledge.\n"
+        scope_intro
+        + "Use only facts that appear in the excerpts. Do not invent, guess, or add outside knowledge.\n"
         "Use the conversation only to understand follow-up questions. Do not treat earlier answers as new facts.\n"
         "If the question refers to an earlier item, answer that referenced item from the excerpts.\n"
-        f"If the excerpts do not contain enough information, set answer to exactly: {ABSTAIN_MESSAGE}\n"
+        + (
+            "When facts come from different PDFs, mention the PDF filenames clearly when helpful.\n"
+            if multi_doc
+            else ""
+        )
+        + f"If the excerpts do not contain enough information, set answer to exactly: {ABSTAIN_MESSAGE}\n"
         "Quotes in citations must be copied from the excerpts and must support the answer.\n"
         "Do not invent facts.\n"
         f"{untrusted_data_rules()}"
@@ -343,8 +381,8 @@ def answer_question(
         "{\n"
         '  "answer": "concise answer grounded in the excerpts",\n'
         '  "pages": [1, 2],\n'
-        '  "citations": [{"page": 1, "quote": "short supporting quote"}]\n'
-        "}\n\n"
+        + citation_shape
+        + "}\n\n"
         + (
             f"{fence_untrusted_block('CONVERSATION', conversation)}\n\n"
             if conversation
@@ -399,8 +437,44 @@ def answer_question(
         except (TypeError, ValueError):
             continue
         if quote:
-            citations.append({"page": page, "quote": quote[:220]})
+            entry = {"page": page, "quote": quote[:220]}
+            if item.get("filename"):
+                entry["filename"] = str(item["filename"]).strip()
+            citations.append(entry)
     return {"answer": answer, "pages": pages, "citations": citations}
+
+
+def combine_indices(documents: Sequence[Dict]) -> Dict:
+    combined: List[Dict] = []
+    filenames: List[str] = []
+    embed_models: List[str] = []
+    for document in documents:
+        index = document.get("index") or {}
+        chunks = index.get("chunks") or []
+        if not chunks:
+            continue
+        doc_id = document.get("id")
+        filename = document.get("filename") or "Untitled PDF"
+        if filename not in filenames:
+            filenames.append(filename)
+        model = index.get("embedModel")
+        if model and model not in embed_models:
+            embed_models.append(model)
+        for chunk in chunks:
+            combined.append(
+                {
+                    **chunk,
+                    "docId": doc_id,
+                    "filename": filename,
+                }
+            )
+    return {
+        "embedModel": embed_models[0] if len(embed_models) == 1 else (embed_models[0] if embed_models else _embed_model()),
+        "chunkCount": len(combined),
+        "documentCount": len(filenames),
+        "filenames": filenames,
+        "chunks": combined,
+    }
 
 
 def build_index(pages: Sequence[Dict]) -> Dict:
@@ -423,6 +497,7 @@ def _source_payload(chunks: Sequence[Dict]) -> List[Dict]:
         {
             "page": chunk["page"],
             "snippet": redact_secrets(str(chunk.get("text") or "")[:220].strip()),
+            **_source_meta(chunk),
         }
         for chunk in chunks
     ]
@@ -450,6 +525,7 @@ def _finalize_answer(
         {
             "page": item.get("page"),
             "quote": redact_secrets(str(item.get("quote") or "")),
+            **_source_meta(item),
         }
         for item in result.get("citations") or []
     ]
@@ -468,8 +544,17 @@ def _reuse_cached_result(cached: Dict, document_text: str = "") -> Dict:
         {
             "page": source.get("page"),
             "snippet": redact_secrets(str(source.get("snippet") or "")),
+            **_source_meta(source),
         }
         for source in result.get("sources") or []
+    ]
+    result["citations"] = [
+        {
+            "page": item.get("page"),
+            "quote": redact_secrets(str(item.get("quote") or "")),
+            **_source_meta(item),
+        }
+        for item in result.get("citations") or []
     ]
     result["cacheHit"] = cached.get("hit")
     return result
@@ -481,10 +566,12 @@ def ask_document(
     cache: Optional[Dict] = None,
     history: Optional[Sequence[Dict]] = None,
     document_text: str = "",
+    top_k: Optional[int] = None,
+    scope: str = "document",
 ) -> Dict:
     cleaned = (question or "").strip()
     if not cleaned:
-        raise RagError("Ask a question about this PDF.")
+        raise RagError("Ask a question about this PDF." if scope != "all" else "Ask a question about your PDFs.")
     if len(cleaned) > 1000:
         raise RagError("Keep questions under 1000 characters.")
     try:
@@ -492,6 +579,7 @@ def ask_document(
     except SecurityError as exc:
         raise RagError(exc.message, exc.status_code) from exc
 
+    k = top_k if top_k is not None else (LIBRARY_TOP_K if scope == "all" else TOP_K)
     turns = normalize_history(history)
     context = history_fingerprint(turns)
     retrieval_question = cleaned
@@ -506,7 +594,9 @@ def ask_document(
         if cache is not None:
             exact = lookup_cached_answer(cache, cleaned, None, cosine_similarity, context=context)
             if exact and exact.get("hit") == "exact":
-                return _reuse_cached_result(exact, document_text=document_text)
+                reused = _reuse_cached_result(exact, document_text=document_text)
+                reused["scope"] = scope
+                return reused
 
         if cache is not None:
             query_vector = embed_texts([retrieval_question], task_type="RETRIEVAL_QUERY")[0]
@@ -519,6 +609,7 @@ def ask_document(
             )
             if semantic:
                 result = _reuse_cached_result(semantic, document_text=document_text)
+                result["scope"] = scope
                 store_query_cache_entry(
                     cache,
                     cleaned,
@@ -538,14 +629,15 @@ def ask_document(
             chunks = cached_chunks or retrieve_chunks(
                 index,
                 retrieval_question,
+                top_k=k,
                 query_vector=query_vector,
             )
         else:
             query_vector = None
             if retrieval_question != cleaned:
-                chunks = retrieve_chunks(index, retrieval_question)
+                chunks = retrieve_chunks(index, retrieval_question, top_k=k)
             else:
-                chunks = retrieve_chunks(index, cleaned)
+                chunks = retrieve_chunks(index, cleaned, top_k=k)
 
         result, scanned = _finalize_answer(
             retrieval_question,
@@ -553,6 +645,7 @@ def ask_document(
             history=turns,
             document_text=document_text,
         )
+        result["scope"] = scope
         if cache is not None and query_vector is not None:
             store_query_cache_entry(
                 cache,

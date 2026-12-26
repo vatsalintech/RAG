@@ -26,8 +26,12 @@ def normalize_question(question: str) -> str:
 def index_content_hash(index: Dict) -> str:
     digest = hashlib.sha256()
     for chunk in index.get("chunks") or []:
+        doc_id = str(chunk.get("docId") or "")
         page = str(chunk.get("page") if chunk.get("page") is not None else "")
         text = str(chunk.get("text") or "")
+        if doc_id:
+            digest.update(doc_id.encode("utf-8"))
+            digest.update(b"\x1e")
         digest.update(page.encode("utf-8"))
         digest.update(b"\x00")
         digest.update(text.encode("utf-8"))
@@ -55,8 +59,11 @@ def query_cache_path(doc_id: str):
     return document_dir(doc_id) / "cache.json"
 
 
-def load_query_cache(doc_id: str, index: Dict, chat_model: str, embed_model: str) -> Dict:
-    path = query_cache_path(doc_id)
+def library_query_cache_path():
+    return store_dir() / "library-cache.json"
+
+
+def _load_cache_from_path(path, index: Dict, chat_model: str, embed_model: str) -> Dict:
     expected = cache_identity(index, chat_model, embed_model)
     if not path.is_file():
         return empty_query_cache(index, chat_model, embed_model)
@@ -74,6 +81,10 @@ def load_query_cache(doc_id: str, index: Dict, chat_model: str, embed_model: str
     return {**expected, "entries": entries}
 
 
+def load_query_cache(doc_id: str, index: Dict, chat_model: str, embed_model: str) -> Dict:
+    return _load_cache_from_path(query_cache_path(doc_id), index, chat_model, embed_model)
+
+
 def save_query_cache(doc_id: str, cache: Dict) -> None:
     folder = document_dir(doc_id)
     folder.mkdir(parents=True, exist_ok=True)
@@ -82,6 +93,22 @@ def save_query_cache(doc_id: str, cache: Dict) -> None:
 
 def invalidate_query_cache(doc_id: str) -> None:
     path = query_cache_path(doc_id)
+    if path.is_file():
+        path.unlink(missing_ok=True)
+
+
+def load_library_query_cache(index: Dict, chat_model: str, embed_model: str) -> Dict:
+    return _load_cache_from_path(library_query_cache_path(), index, chat_model, embed_model)
+
+
+def save_library_query_cache(cache: Dict) -> None:
+    path = library_query_cache_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(path, json.dumps(cache, ensure_ascii=True))
+
+
+def invalidate_library_query_cache() -> None:
+    path = library_query_cache_path()
     if path.is_file():
         path.unlink(missing_ok=True)
 

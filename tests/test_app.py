@@ -338,3 +338,78 @@ def test_summarize_all_uploaded_pdfs(monkeypatch):
     restored = client.get(f"/api/documents/{first['id']}").get_json()["document"]
     assert restored["libraryResult"]["summary"].startswith("Combined summary")
     _clear_library(client)
+
+
+def test_ask_all_pdfs_and_clear_library_chat(monkeypatch):
+    client = app.test_client()
+    _clear_library(client)
+    app_module.save_library_chat_history([])
+
+    first = client.post(
+        "/api/documents",
+        data={"file": (io.BytesIO(SAMPLE.read_bytes()), "alpha.pdf")},
+        content_type="multipart/form-data",
+    ).get_json()["document"]
+    second = client.post(
+        "/api/documents",
+        data={"file": (io.BytesIO(SAMPLE.read_bytes()), "beta.pdf")},
+        content_type="multipart/form-data",
+    ).get_json()["document"]
+
+    for doc, text in (
+        (first, "Alpha trial included 42 students."),
+        (second, "Beta trial included 18 teachers."),
+    ):
+        stored = app_module.DOCUMENTS[doc["id"]]
+        stored["index"] = {
+            "embedModel": "test-embed",
+            "chunkCount": 1,
+            "chunks": [{"page": 1, "text": text, "embedding": [1.0, 0.0]}],
+        }
+        stored["ragStatus"] = "ready"
+
+    seen = {}
+
+    def fake_ask(index, question, cache=None, history=None, document_text="", scope="document"):
+        seen["scope"] = scope
+        seen["filenames"] = index.get("filenames")
+        return {
+            "scope": scope,
+            "answer": "Alpha has 42 students and beta has 18 teachers.",
+            "pages": [1],
+            "sources": [
+                {"docId": first["id"], "filename": "alpha.pdf", "page": 1, "snippet": "Alpha trial"},
+                {"docId": second["id"], "filename": "beta.pdf", "page": 1, "snippet": "Beta trial"},
+            ],
+            "citations": [
+                {"docId": first["id"], "filename": "alpha.pdf", "page": 1, "quote": "Alpha trial included 42 students."},
+            ],
+        }
+
+    monkeypatch.setattr(app_module, "ask_document", fake_ask)
+
+    bad = client.post(f"/api/documents/{first['id']}/ask", json={"question": "Hi?", "scope": "invalid"})
+    assert bad.status_code == 400
+
+    response = client.post(
+        f"/api/documents/{first['id']}/ask",
+        json={"question": "Compare alpha and beta", "scope": "all"},
+    )
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["scope"] == "all"
+    assert payload["readyCount"] == 2
+    assert payload["totalCount"] == 2
+    assert seen["scope"] == "all"
+    assert seen["filenames"] == ["alpha.pdf", "beta.pdf"]
+    assert payload["chatHistory"][-1]["role"] == "assistant"
+    assert app_module.DOCUMENTS[first["id"]]["chatHistory"] == []
+
+    restored = client.get(f"/api/documents/{first['id']}").get_json()["document"]
+    assert len(restored["libraryChatHistory"]) == 2
+
+    cleared = client.delete(f"/api/documents/{first['id']}/chat?scope=all")
+    assert cleared.status_code == 200
+    assert cleared.get_json()["chatHistory"] == []
+    assert app_module.LIBRARY_CHAT_HISTORY == []
+    _clear_library(client)

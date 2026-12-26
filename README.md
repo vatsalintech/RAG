@@ -23,7 +23,7 @@ Requires **Python 3.12**.
 - Pace Gemini requests and retry automatically when free-tier rate limits are hit
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
-- Open a chat panel to ask questions about the selected PDF, then clear the conversation when needed
+- Open a chat panel to ask questions about the selected PDF or toggle to search across all uploaded PDFs, then clear the conversation when needed
 - Keep answers grounded in retrieved PDF excerpts, with citations hidden until requested, plus confidence and abstention when support is weak
 - Reuse cached answers, retrievals, and embeddings for repeated or similar questions
 - Block common prompt-injection and jailbreak questions
@@ -112,9 +112,8 @@ Uploaded PDFs, the last summary, the question index, and recent chat messages ar
 ## Notes
 
 - Upload limit: 20 PDFs, 25 MB each
-- Preview and questions work on the selected PDF
-- Summaries can cover the selected PDF or all uploaded PDFs together
-- Q&A currently searches the selected PDF, not all uploaded files at once
+- Preview works on the selected PDF
+- Summaries and Q&A can both cover either the selected PDF or all uploaded PDFs together
 - Combined summaries can take longer because Gemini requests are paced for the free tier
 - Best results come from PDFs that already contain selectable text
 - Scanned image-only PDFs cannot be summarized or questioned yet
