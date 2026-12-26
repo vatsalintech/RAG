@@ -1,11 +1,9 @@
 import rag
 from cache import (
+    cache_identity,
     empty_query_cache,
     get_cached_embedding,
     index_content_hash,
-    invalidate_query_cache,
-    load_query_cache,
-    save_query_cache,
     store_cached_embedding,
     store_query_cache_entry,
 )
@@ -112,37 +110,24 @@ def test_embedding_cache_reuses_vectors(monkeypatch):
     assert calls["count"] == 0
 
 
-def test_query_cache_invalidates_when_index_changes(tmp_path, monkeypatch):
-    monkeypatch.setenv("ASKPDF_STORE", str(tmp_path))
-    cache = empty_query_cache(INDEX, "chat", "test-embed")
-    store_query_cache_entry(
-        cache,
-        "How many students were in the trial?",
-        [1.0, 0.0],
-        {"answer": "42", "pages": [5], "sources": []},
-        [{"page": 5, "text": "42 students", "score": 1.0}],
-    )
-    save_query_cache("doc1", cache)
-    loaded = load_query_cache("doc1", INDEX, "chat", "test-embed")
-    assert loaded["entries"]
+def test_query_cache_identity_changes_when_index_changes():
+    base = cache_identity(INDEX, "chat", "test-embed")
+    assert cache_identity(INDEX, "chat", "test-embed") == base
 
     changed = {**INDEX, "chunkCount": 2}
-    reloaded = load_query_cache("doc1", changed, "chat", "test-embed")
-    assert reloaded["entries"] == []
+    assert cache_identity(changed, "chat", "test-embed") != base
 
     reindexed_same_count = {
         **INDEX,
         "chunks": [{"page": 5, "text": "The trial included 99 students.", "embedding": [1.0, 0.0]}],
     }
-    reloaded_same_count = load_query_cache("doc1", reindexed_same_count, "chat", "test-embed")
-    assert reloaded_same_count["entries"] == []
+    assert cache_identity(reindexed_same_count, "chat", "test-embed") != base
 
     reindexed_page_change = {
         **INDEX,
         "chunks": [{"page": 6, "text": "The trial included 42 students.", "embedding": [1.0, 0.0]}],
     }
-    reloaded_page_change = load_query_cache("doc1", reindexed_page_change, "chat", "test-embed")
-    assert reloaded_page_change["entries"] == []
+    assert cache_identity(reindexed_page_change, "chat", "test-embed") != base
 
     doc_a = {
         **INDEX,
@@ -153,9 +138,6 @@ def test_query_cache_invalidates_when_index_changes(tmp_path, monkeypatch):
         "chunks": [{"docId": "b", "page": 5, "text": "The trial included 42 students.", "embedding": [1.0, 0.0]}],
     }
     assert index_content_hash(doc_a) != index_content_hash(doc_b)
-
-    invalidate_query_cache("doc1")
-    assert load_query_cache("doc1", INDEX, "chat", "test-embed")["entries"] == []
 
 
 def test_followup_cache_is_separated_by_history(monkeypatch):

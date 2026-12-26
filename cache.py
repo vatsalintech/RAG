@@ -1,21 +1,37 @@
-"""Per-document answer/retrieval cache and shared embedding cache."""
+"""In-memory query cache helpers and persistent embedding cache."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import uuid
+from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
-from storage import _atomic_write_text, document_dir, store_dir
 
-
+DEFAULT_STORE = Path(__file__).resolve().parent / "uploads"
 SEMANTIC_ANSWER_THRESHOLD = 0.92
 SEMANTIC_RETRIEVAL_THRESHOLD = 0.90
 MAX_QUERY_CACHE_ENTRIES = 40
 MAX_EMBEDDING_CACHE_ENTRIES = 400
 
 _EMBEDDING_MEMORY: Dict[str, List[float]] = {}
+
+
+def store_dir() -> Path:
+    return Path(os.environ.get("ASKPDF_STORE") or DEFAULT_STORE)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    with open(tmp_path, "wb") as handle:
+        handle.write(text.encode("utf-8"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp_path, path)
 
 
 def normalize_question(question: str) -> str:
@@ -52,64 +68,6 @@ def empty_query_cache(index: Dict, chat_model: str, embed_model: str) -> Dict:
         **cache_identity(index, chat_model, embed_model),
         "entries": [],
     }
-
-
-def query_cache_path(doc_id: str):
-    return document_dir(doc_id) / "cache.json"
-
-
-def library_query_cache_path():
-    return store_dir() / "library-cache.json"
-
-
-def _load_cache_from_path(path, index: Dict, chat_model: str, embed_model: str) -> Dict:
-    expected = cache_identity(index, chat_model, embed_model)
-    if not path.is_file():
-        return empty_query_cache(index, chat_model, embed_model)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return empty_query_cache(index, chat_model, embed_model)
-    if not isinstance(data, dict):
-        return empty_query_cache(index, chat_model, embed_model)
-    if any(data.get(key) != expected[key] for key in expected):
-        return empty_query_cache(index, chat_model, embed_model)
-    entries = data.get("entries")
-    if not isinstance(entries, list):
-        entries = []
-    return {**expected, "entries": entries}
-
-
-def load_query_cache(doc_id: str, index: Dict, chat_model: str, embed_model: str) -> Dict:
-    return _load_cache_from_path(query_cache_path(doc_id), index, chat_model, embed_model)
-
-
-def save_query_cache(doc_id: str, cache: Dict) -> None:
-    folder = document_dir(doc_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    _atomic_write_text(query_cache_path(doc_id), json.dumps(cache, ensure_ascii=True))
-
-
-def invalidate_query_cache(doc_id: str) -> None:
-    path = query_cache_path(doc_id)
-    if path.is_file():
-        path.unlink(missing_ok=True)
-
-
-def load_library_query_cache(index: Dict, chat_model: str, embed_model: str) -> Dict:
-    return _load_cache_from_path(library_query_cache_path(), index, chat_model, embed_model)
-
-
-def save_library_query_cache(cache: Dict) -> None:
-    path = library_query_cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_write_text(path, json.dumps(cache, ensure_ascii=True))
-
-
-def invalidate_library_query_cache() -> None:
-    path = library_query_cache_path()
-    if path.is_file():
-        path.unlink(missing_ok=True)
 
 
 def _best_entry(

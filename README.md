@@ -43,21 +43,20 @@ A small multi-page file is included at `samples/sample.pdf` if you want to try A
 
 ```text
 streamlit_app.py    # Streamlit entrypoint and 3-column workspace
-streamlit_ui/       # Modular Streamlit UI (state, sidebar, views, pdf_viewer)
+streamlit_ui/       # Modular Streamlit UI (state, sidebar, views, pdf_viewer, styles.css)
 gemini_client.py    # Shared Gemini client, JSON parser, retries, daily-quota handling, and RPM/TPM pacer
 summarizer.py       # Single-pass, chunked, and multi-PDF abstractive summarization
 rag.py              # Embeddings, retrieval, follow-up rewriting, and grounded Q&A
 rag_index.py        # Chunking, vector similarity, and multi-PDF index helpers
 rag_history.py      # Conversation history normalization and follow-up detection
 quality.py          # Confidence scoring, abstention, claim verification, citations, conflicts
-cache.py            # Per-document, library, and shared embedding caches with content hashing
+cache.py            # In-memory query cache helpers and persistent embedding cache
 security.py         # Prompt-injection checks, untrusted-data fencing, and secret redaction
-storage.py          # Atomic local persistence and TTL cleanup helpers
 pdf_utils.py        # PDF validation and text extraction/cleaning
 export_utils.py     # TXT and PDF summary export
 static/vendor/      # Bundled PDF.js viewer assets (used by streamlit_ui/pdf_viewer.py)
 samples/            # Sample multi-page PDF and generator script
-tests/              # Pytest unit tests (45 tests)
+tests/              # Pytest unit tests (42 tests)
 ```
 
 ## Tests
