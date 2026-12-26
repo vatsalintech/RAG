@@ -5,6 +5,7 @@ __pycache__/
 uploads/*
 !uploads/.gitkeep
 .env
+.streamlit/secrets.toml
 *.log
 .pytest_cache/
 .python-version.bak

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 import time
 from typing import Dict, List, Optional, Sequence
@@ -18,6 +17,27 @@ from gemini_client import (
     chat_model as _chat_model,
     embed_model as _embed_model,
     get_client,
+)
+from rag_history import (
+    FOLLOWUP_RE,
+    HISTORY_TURNS,
+    format_history,
+    history_fingerprint,
+    local_followup_rewrite,
+    looks_like_followup,
+    normalize_history,
+)
+from rag_index import (
+    CHUNK_CHARS,
+    CHUNK_OVERLAP,
+    EMBED_BATCH_SIZE,
+    LIBRARY_TOP_K,
+    TOP_K,
+    chunk_pages,
+    combine_indices,
+    cosine_similarity,
+    pages_text,
+    source_meta as _source_meta,
 )
 
 from cache import (
@@ -37,22 +57,6 @@ from security import (
     redact_secrets,
     scan_retrieved_chunks,
     untrusted_data_rules,
-)
-
-
-CHUNK_CHARS = 900
-CHUNK_OVERLAP = 160
-TOP_K = 4
-LIBRARY_TOP_K = 6
-EMBED_BATCH_SIZE = 8
-HISTORY_TURNS = 6
-FOLLOWUP_RE = re.compile(
-    r"\b("
-    r"it|that|this|those|these|they|them|he|she|his|her|their|"
-    r"the (?:first|second|third|last|other|same|next)(?: one| point| item| finding)?|"
-    r"what about|how about|and then|why so|the other"
-    r")\b",
-    re.I,
 )
 
 
@@ -78,34 +82,6 @@ def _with_retries(action, label: str, *, pace_text: Optional[str] = None, max_ou
         pace_text=pace_text,
         max_output_tokens=max_output_tokens,
     )
-
-
-def chunk_pages(pages: Sequence[Dict]) -> List[Dict]:
-    chunks: List[Dict] = []
-    for page in pages:
-        text = (page.get("text") or "").strip()
-        if not text:
-            continue
-        start = 0
-        while start < len(text):
-            end = min(len(text), start + CHUNK_CHARS)
-            if end < len(text):
-                split_at = max(text.rfind(". ", start, end), text.rfind("\n", start, end))
-                if split_at > start + 200:
-                    end = split_at + 1
-            piece = text[start:end].strip()
-            if piece:
-                chunks.append(
-                    {
-                        "id": len(chunks),
-                        "page": page["page"],
-                        "text": piece,
-                    }
-                )
-            if end >= len(text):
-                break
-            start = max(end - CHUNK_OVERLAP, start + 1)
-    return chunks
 
 
 def _embedding_values(item) -> List[float]:
@@ -165,26 +141,6 @@ def embed_texts(texts: Sequence[str], *, task_type: str) -> List[List[float]]:
     return [vector or [] for vector in vectors]
 
 
-def cosine_similarity(left: Sequence[float], right: Sequence[float]) -> float:
-    if not left or not right or len(left) != len(right):
-        return 0.0
-    dot = sum(a * b for a, b in zip(left, right))
-    left_norm = math.sqrt(sum(a * a for a in left))
-    right_norm = math.sqrt(sum(b * b for b in right))
-    if not left_norm or not right_norm:
-        return 0.0
-    return dot / (left_norm * right_norm)
-
-
-def _source_meta(chunk: Dict) -> Dict:
-    meta = {}
-    if chunk.get("docId"):
-        meta["docId"] = chunk["docId"]
-    if chunk.get("filename"):
-        meta["filename"] = chunk["filename"]
-    return meta
-
-
 def retrieve_chunks(
     index: Dict,
     question: str,
@@ -230,51 +186,6 @@ def _extract_json(raw: str) -> Dict:
     return data
 
 
-def normalize_history(history: Optional[Sequence[Dict]]) -> List[Dict]:
-    cleaned = []
-    for item in history or []:
-        role = str(item.get("role") or "").strip().lower()
-        text = str(item.get("text") or "").strip()
-        if role in {"user", "assistant"} and text:
-            cleaned.append({"role": role, "text": text[:1000]})
-    return cleaned[-HISTORY_TURNS:]
-
-
-def format_history(history: Optional[Sequence[Dict]]) -> str:
-    lines = []
-    for item in normalize_history(history):
-        lines.append(f"{item['role']}: {item['text']}")
-    return "\n".join(lines)
-
-
-def history_fingerprint(history: Optional[Sequence[Dict]]) -> str:
-    formatted = format_history(history)
-    return formatted.lower()
-
-
-def looks_like_followup(question: str, history: Optional[Sequence[Dict]]) -> bool:
-    if not normalize_history(history):
-        return False
-    text = (question or "").strip()
-    if not text:
-        return False
-    if FOLLOWUP_RE.search(text):
-        return True
-    return len(text.split()) <= 7
-
-
-def local_followup_rewrite(question: str, history: Optional[Sequence[Dict]]) -> str:
-    turns = normalize_history(history)
-    last_user = next((item["text"] for item in reversed(turns) if item["role"] == "user"), "")
-    last_answer = next((item["text"] for item in reversed(turns) if item["role"] == "assistant"), "")
-    parts = [question]
-    if last_user:
-        parts.append(f"Previous question: {last_user}")
-    if last_answer:
-        parts.append(f"Previous answer: {last_answer}")
-    return " ".join(parts)
-
-
 def rewrite_followup(question: str, history: Optional[Sequence[Dict]]) -> str:
     conversation = format_history(history)
     if not conversation:
@@ -318,10 +229,6 @@ def rewrite_followup(question: str, history: Optional[Sequence[Dict]]) -> str:
     except (RagError, json.JSONDecodeError, TypeError, ValueError):
         pass
     return local_followup_rewrite(question, history)
-
-
-def pages_text(pages: Optional[Sequence[Dict]]) -> str:
-    return "\n".join(str(page.get("text") or "") for page in pages or [])
 
 
 def answer_question(
@@ -442,39 +349,6 @@ def answer_question(
                 entry["filename"] = str(item["filename"]).strip()
             citations.append(entry)
     return {"answer": answer, "pages": pages, "citations": citations}
-
-
-def combine_indices(documents: Sequence[Dict]) -> Dict:
-    combined: List[Dict] = []
-    filenames: List[str] = []
-    embed_models: List[str] = []
-    for document in documents:
-        index = document.get("index") or {}
-        chunks = index.get("chunks") or []
-        if not chunks:
-            continue
-        doc_id = document.get("id")
-        filename = document.get("filename") or "Untitled PDF"
-        if filename not in filenames:
-            filenames.append(filename)
-        model = index.get("embedModel")
-        if model and model not in embed_models:
-            embed_models.append(model)
-        for chunk in chunks:
-            combined.append(
-                {
-                    **chunk,
-                    "docId": doc_id,
-                    "filename": filename,
-                }
-            )
-    return {
-        "embedModel": embed_models[0] if len(embed_models) == 1 else (embed_models[0] if embed_models else _embed_model()),
-        "chunkCount": len(combined),
-        "documentCount": len(filenames),
-        "filenames": filenames,
-        "chunks": combined,
-    }
 
 
 def build_index(pages: Sequence[Dict]) -> Dict:

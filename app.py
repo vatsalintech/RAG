@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import uuid
@@ -13,6 +12,19 @@ from typing import Dict, List
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request, send_file
 
+from app_helpers import (
+    VALID_CHAT_SCOPES,
+    VALID_LENGTHS,
+    VALID_SCOPES,
+    assistant_history_entry as _assistant_history_entry,
+    document_summary,
+    public_document as _shape_public_document,
+    public_progress as _public_progress,
+    read_json_file,
+    resolve_pages,
+    set_progress as _set_progress,
+    write_json_file,
+)
 from export_utils import build_export_pdf, build_export_text
 from pdf_utils import PdfError, extract_document, human_size, validate_upload
 from storage import ACTIVE_PROGRESS, INTERRUPTED_MESSAGE
@@ -29,7 +41,7 @@ from cache import (
 )
 from rag import RagError, ask_document, build_index, combine_indices, pages_text
 from rag import _chat_model, _embed_model
-from security import SecurityError, redact_chat_history, redact_pages, redact_result
+from security import SecurityError, redact_chat_history, redact_result
 from summarizer import SummarizerError, summarize_library, summarize_pages
 
 
@@ -44,13 +56,10 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_FILES * MAX_FILE_BYTES
 DOCUMENTS: Dict[str, Dict] = {}
 JOB_LOCKS: Dict[str, threading.Lock] = {}
 INDEX_LOCKS: Dict[str, threading.Lock] = {}
-VALID_LENGTHS = {"short", "medium", "detailed"}
-VALID_SCOPES = {"document", "page", "pages", "all"}
 STORE_LOCK = threading.Lock()
 LIBRARY_LOCK = threading.Lock()
 LIBRARY_RESULT: Dict | None = None
 LIBRARY_CHAT_HISTORY: List[Dict] = []
-VALID_CHAT_SCOPES = {"document", "all"}
 
 
 def error_response(message: str, status_code: int = 400):
@@ -148,99 +157,12 @@ def touch_document(document: Dict) -> None:
     persist_meta(document)
 
 
-def _public_progress(progress: Dict | None) -> Dict | None:
-    if not progress:
-        return progress
-    cleaned = dict(progress)
-    if cleaned.get("result"):
-        cleaned["result"] = redact_result(cleaned["result"])
-    return cleaned
-
-
-def document_summary(document: Dict) -> Dict:
-    return {
-        "id": document["id"],
-        "filename": document["filename"],
-        "sizeBytes": document["sizeBytes"],
-        "sizeLabel": document["sizeLabel"],
-        "pageCount": document["pageCount"],
-        "uploadedAt": document["uploadedAt"],
-        "totalWords": document["totalWords"],
-        "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
-        "ragError": document.get("ragError"),
-    }
-
-
 def public_document(document: Dict) -> Dict:
-    return {
-        "id": document["id"],
-        "filename": document["filename"],
-        "sizeBytes": document["sizeBytes"],
-        "sizeLabel": document["sizeLabel"],
-        "pageCount": document["pageCount"],
-        "pages": redact_pages(document["pages"]),
-        "uploadedAt": document["uploadedAt"],
-        "totalWords": document["totalWords"],
-        "lastResult": redact_result(document.get("lastResult")),
-        "progress": _public_progress(document.get("progress")),
-        "ragStatus": document.get("ragStatus") or ("ready" if document.get("index") else "pending"),
-        "ragError": document.get("ragError"),
-        "chatHistory": redact_chat_history(document.get("chatHistory") or []),
-        "libraryChatHistory": redact_chat_history(LIBRARY_CHAT_HISTORY),
-        "libraryResult": redact_result(LIBRARY_RESULT),
-    }
-
-
-def resolve_pages(document: Dict, payload: Dict) -> List[int]:
-    scope = payload.get("scope", "document")
-    page_count = document["pageCount"]
-
-    if scope not in VALID_SCOPES:
-        raise PdfError("Choose a valid summary scope: entire document, one page, selected pages, or all uploaded PDFs.")
-
-    if scope == "all":
-        return []
-
-    if scope == "document":
-        return list(range(1, page_count + 1))
-
-    if scope == "page":
-        try:
-            page = int(payload.get("page"))
-        except (TypeError, ValueError) as exc:
-            raise PdfError("Choose a valid page number.") from exc
-        if page < 1 or page > page_count:
-            raise PdfError(f"Page {page} is outside this document (1-{page_count}).")
-        return [page]
-
-    raw_pages = payload.get("pages") or []
-    if not isinstance(raw_pages, list) or not raw_pages:
-        raise PdfError("Select at least one page to summarize.")
-
-    pages = []
-    for value in raw_pages:
-        try:
-            page = int(value)
-        except (TypeError, ValueError) as exc:
-            raise PdfError("Selected pages must be valid numbers.") from exc
-        if page < 1 or page > page_count:
-            raise PdfError(f"Page {page} is outside this document (1-{page_count}).")
-        if page not in pages:
-            pages.append(page)
-    pages.sort()
-    return pages
-
-
-def _set_progress(document: Dict, progress: Dict) -> None:
-    current = document.get("progress") or {}
-    document["progress"] = {
-        "status": progress.get("status") or current.get("status") or "running",
-        "message": progress.get("message") or current.get("message") or "",
-        "current": progress.get("current", current.get("current", 0)),
-        "total": progress.get("total", current.get("total", 1)),
-        "error": progress.get("error"),
-        "result": progress.get("result", current.get("result")),
-    }
+    return _shape_public_document(
+        document,
+        library_chat_history=LIBRARY_CHAT_HISTORY,
+        library_result=LIBRARY_RESULT,
+    )
 
 
 def index_document(document: Dict) -> None:
@@ -294,27 +216,14 @@ def _library_summary_path():
 
 def load_library_result() -> None:
     global LIBRARY_RESULT
-    path = _library_summary_path()
-    if not path.is_file():
-        LIBRARY_RESULT = None
-        return
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        LIBRARY_RESULT = None
-        return
+    data = read_json_file(_library_summary_path(), None)
     LIBRARY_RESULT = data if isinstance(data, dict) and data.get("summary") else None
 
 
 def save_library_result(result: Dict | None) -> None:
     global LIBRARY_RESULT
     LIBRARY_RESULT = result
-    path = _library_summary_path()
-    if not result:
-        path.unlink(missing_ok=True)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, ensure_ascii=True, indent=2), encoding="utf-8")
+    write_json_file(_library_summary_path(), result)
 
 
 def _library_chat_path():
@@ -323,27 +232,14 @@ def _library_chat_path():
 
 def load_library_chat_history() -> None:
     global LIBRARY_CHAT_HISTORY
-    path = _library_chat_path()
-    if not path.is_file():
-        LIBRARY_CHAT_HISTORY = []
-        return
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        LIBRARY_CHAT_HISTORY = []
-        return
+    data = read_json_file(_library_chat_path(), [])
     LIBRARY_CHAT_HISTORY = data if isinstance(data, list) else []
 
 
 def save_library_chat_history(history: List[Dict]) -> None:
     global LIBRARY_CHAT_HISTORY
     LIBRARY_CHAT_HISTORY = list(history[-20:])
-    path = _library_chat_path()
-    if not LIBRARY_CHAT_HISTORY:
-        path.unlink(missing_ok=True)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(LIBRARY_CHAT_HISTORY, ensure_ascii=True, indent=2), encoding="utf-8")
+    write_json_file(_library_chat_path(), LIBRARY_CHAT_HISTORY)
 
 
 def _run_summary_job(doc_id: str, pages: List[int], length: str, scope: str) -> None:
@@ -683,21 +579,6 @@ def export_summary(doc_id: str):
         )
     except PdfError as exc:
         return error_response(exc.message, exc.status_code)
-
-
-def _assistant_history_entry(result: Dict) -> Dict:
-    return {
-        "role": "assistant",
-        "text": result["answer"],
-        "scope": result.get("scope") or "document",
-        "pages": result.get("pages") or [],
-        "sources": result.get("sources") or [],
-        "citations": result.get("citations") or [],
-        "confidence": result.get("confidence"),
-        "abstained": result.get("abstained"),
-        "contradictions": result.get("contradictions") or [],
-        "grounded": result.get("grounded"),
-    }
 
 
 @app.route("/api/documents/<doc_id>/chat", methods=["DELETE"])
