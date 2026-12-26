@@ -18,11 +18,11 @@ ACTIVE_PROGRESS = {"running", "retrying"}
 
 
 def store_dir() -> Path:
-    return Path(os.environ.get("PDF_SUMMARIZER_STORE") or DEFAULT_STORE)
+    return Path(os.environ.get("ASKPDF_STORE") or DEFAULT_STORE)
 
 
 def ttl_hours() -> float:
-    raw = (os.environ.get("PDF_SUMMARIZER_TTL_HOURS") or str(DEFAULT_TTL_HOURS)).strip()
+    raw = (os.environ.get("ASKPDF_TTL_HOURS") or str(DEFAULT_TTL_HOURS)).strip()
     try:
         value = float(raw)
     except ValueError:

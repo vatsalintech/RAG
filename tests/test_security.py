@@ -38,7 +38,7 @@ def test_retrieved_document_injection_is_flagged():
 
 
 def test_secrets_are_redacted_from_text(monkeypatch):
-    monkeypatch.setenv("PDF_SUMMARIZER_CONFIDENTIAL_TERMS", "Project Nightingale")
+    monkeypatch.setenv("ASKPDF_CONFIDENTIAL_TERMS", "Project Nightingale")
     text = (
         "Contact token=abcd1234 and api_key=secret-value. "
         "Project Nightingale budget is internal. SSN 123-45-6789."

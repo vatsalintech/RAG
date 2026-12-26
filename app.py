@@ -1,4 +1,4 @@
-"""PDF Summarizer web application."""
+"""AskPDF web application."""
 
 from __future__ import annotations
 

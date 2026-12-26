@@ -7,14 +7,20 @@ are merged into one final short, medium, or detailed summary.
 from __future__ import annotations
 
 import json
-import os
 import re
-import threading
-import time
-from typing import Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional, Sequence
 
-from google import genai
 from google.genai import types
+
+from gemini_client import (
+    MAX_GEMINI_ATTEMPTS,
+    PACER,
+    ProgressFn,
+    api_key as _api_key,
+    call_with_retries,
+    chat_model as _model_name,
+    get_client,
+)
 
 from security import (
     SecurityError,
@@ -72,14 +78,7 @@ LENGTH_PROFILES = {
 SINGLE_PASS_MAX_CHARS = 90_000
 CHUNK_TARGET_CHARS = 28_000
 MAX_TAKEAWAYS = 6
-MAX_GEMINI_ATTEMPTS = 5
-# Stay under typical gemini-3.5-flash-lite free-tier limits (about 15 RPM / 250K TPM).
-DEFAULT_FREE_TIER_RPM = 12
-DEFAULT_FREE_TIER_TPM = 200_000
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'-]*")
-RETRY_DELAY_RE = re.compile(r"retry(?:Delay|_delay)?['\":\s]+(\d+)", re.I)
-
-ProgressFn = Optional[Callable[[Dict], None]]
 
 
 class SummarizerError(Exception):
@@ -91,22 +90,8 @@ class SummarizerError(Exception):
         self.status_code = status_code
 
 
-def _api_key() -> str:
-    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
-
-
-def _model_name() -> str:
-    return (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
-
-
-def _get_client() -> genai.Client:
-    key = _api_key()
-    if not key:
-        raise SummarizerError(
-            "Gemini API key is missing. Add GEMINI_API_KEY to a .env file in the project folder.",
-            503,
-        )
-    return genai.Client(api_key=key)
+def _get_client():
+    return get_client(error_cls=SummarizerError)
 
 
 def join_pages(pages: Iterable[Dict], page_numbers: Sequence[int]) -> str:
@@ -206,121 +191,6 @@ def _report(progress: ProgressFn, **payload) -> None:
         progress(payload)
 
 
-def _is_rate_limit(message: str) -> bool:
-    lowered = message.lower()
-    return any(
-        token in lowered
-        for token in ("429", "resource_exhausted", "quota", "rate limit", "rate_limit")
-    )
-
-
-def _is_transient(message: str) -> bool:
-    lowered = message.lower()
-    return any(
-        token in lowered
-        for token in (
-            "503",
-            "unavailable",
-            "high demand",
-            "500",
-            "internal error",
-            "502",
-            "bad gateway",
-            "timeout",
-            "timed out",
-            "temporarily",
-            "try again later",
-            "connection reset",
-            "connection aborted",
-        )
-    )
-
-
-def _is_daily_quota(message: str) -> bool:
-    lowered = message.lower()
-    return any(
-        token in lowered
-        for token in (
-            "perday",
-            "per day",
-            "requestsperday",
-            "generaterequestsperday",
-            "rpd",
-        )
-    )
-
-
-def _raw_retry_delay(exc: Exception) -> Optional[int]:
-    match = RETRY_DELAY_RE.search(str(exc))
-    if not match:
-        return None
-    return max(1, int(match.group(1)))
-
-
-def _retry_wait_seconds(exc: Exception, attempt: int) -> int:
-    delay = _raw_retry_delay(exc)
-    if delay is not None:
-        return max(1, min(delay, 60))
-    return min(2 ** attempt, 20)
-
-
-def _free_tier_rpm() -> int:
-    raw = (os.environ.get("GEMINI_FREE_TIER_RPM") or str(DEFAULT_FREE_TIER_RPM)).strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return DEFAULT_FREE_TIER_RPM
-
-
-def _free_tier_tpm() -> int:
-    raw = (os.environ.get("GEMINI_FREE_TIER_TPM") or str(DEFAULT_FREE_TIER_TPM)).strip()
-    try:
-        return max(1000, int(raw))
-    except ValueError:
-        return DEFAULT_FREE_TIER_TPM
-
-
-def _estimate_tokens(prompt: str, max_output_tokens: int) -> int:
-    return max(1, (len(prompt or "") // 4) + max(0, int(max_output_tokens or 0)))
-
-
-class GeminiPacer:
-    """Space Gemini requests so free-tier RPM/TPM limits are less likely to trip."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._events: List[tuple[float, int]] = []
-
-    def reset(self) -> None:
-        with self._lock:
-            self._events = []
-
-    def wait(self, prompt: str, max_output_tokens: int = 1400, progress: ProgressFn = None) -> None:
-        tokens = _estimate_tokens(prompt, max_output_tokens)
-        while True:
-            with self._lock:
-                now = time.time()
-                self._events = [(stamp, count) for stamp, count in self._events if now - stamp < 60]
-                wait = 0.0
-                if len(self._events) >= _free_tier_rpm():
-                    wait = max(wait, 60 - (now - self._events[0][0]) + 0.05)
-                used = sum(count for _, count in self._events)
-                if self._events and used + tokens > _free_tier_tpm():
-                    wait = max(wait, 60 - (now - self._events[0][0]) + 0.05)
-                if wait <= 0:
-                    self._events.append((now, tokens))
-                    return
-            _report(
-                progress,
-                status="running",
-                message="Waiting to stay within Gemini free-tier limits…",
-            )
-            time.sleep(wait)
-
-
-PACER = GeminiPacer()
-
-
 def _call_gemini(
     prompt: str,
     *,
@@ -336,80 +206,27 @@ def _call_gemini(
     if expect_json:
         config_kwargs["response_mime_type"] = "application/json"
 
-    last_error: Optional[Exception] = None
-    for attempt in range(1, MAX_GEMINI_ATTEMPTS + 1):
-        try:
-            PACER.wait(prompt, max_output_tokens=max_output_tokens, progress=progress)
-            _report(progress, status="running", message="Contacting Gemini…")
-            response = client.models.generate_content(
-                model=_model_name(),
-                contents=prompt,
-                config=types.GenerateContentConfig(**config_kwargs),
-            )
-            text = getattr(response, "text", None)
-            if not text:
-                raise SummarizerError("Gemini returned an empty summary. Please try again.")
-            return text.strip()
-        except SummarizerError:
-            raise
-        except Exception as exc:
-            last_error = exc
-            message = str(exc)
-            lowered = message.lower()
-            if "api key" in lowered or "permission" in lowered or "401" in lowered:
-                raise SummarizerError(
-                    "Gemini rejected the API key. Check GEMINI_API_KEY in your .env file.",
-                    503,
-                ) from exc
-            if _is_daily_quota(message):
-                raise SummarizerError(
-                    "Gemini free-tier daily limit was reached. Try again after the quota resets.",
-                    429,
-                ) from exc
-            raw_delay = _raw_retry_delay(exc)
-            if _is_rate_limit(message) and raw_delay is not None and raw_delay > 90:
-                raise SummarizerError(
-                    "Gemini free-tier daily limit was reached. Try again after the quota resets.",
-                    429,
-                ) from exc
-            retryable = _is_rate_limit(message) or _is_transient(message)
-            if retryable and attempt < MAX_GEMINI_ATTEMPTS:
-                wait = _retry_wait_seconds(exc, attempt)
-                reason = (
-                    "Gemini free-tier limit reached"
-                    if _is_rate_limit(message)
-                    else "Gemini is busy"
-                )
-                _report(
-                    progress,
-                    status="retrying",
-                    message=(
-                        f"{reason}. Retrying "
-                        f"({attempt}/{MAX_GEMINI_ATTEMPTS - 1})…"
-                    ),
-                )
-                time.sleep(wait)
-                _report(progress, status="running", message="Trying Gemini again…")
-                continue
-            if _is_rate_limit(message):
-                raise SummarizerError(
-                    "Gemini free-tier limit was still reached after several retries. Wait a minute and try again.",
-                    429,
-                ) from exc
-            if _is_transient(message):
-                raise SummarizerError(
-                    "Gemini is currently busy. Please try again in a minute.",
-                    503,
-                ) from exc
-            raise SummarizerError(
-                "Gemini could not generate a summary right now. Please try again.",
-                502,
-            ) from exc
+    def call() -> str:
+        response = client.models.generate_content(
+            model=_model_name(),
+            contents=prompt,
+            config=types.GenerateContentConfig(**config_kwargs),
+        )
+        text = getattr(response, "text", None)
+        if not text:
+            raise SummarizerError("Gemini returned an empty summary. Please try again.")
+        return text.strip()
 
-    raise SummarizerError(
-        "Gemini could not generate a summary right now. Please try again.",
-        502,
-    ) from last_error
+    return call_with_retries(
+        call,
+        label="generate a summary",
+        error_cls=SummarizerError,
+        max_attempts=MAX_GEMINI_ATTEMPTS,
+        pace_text=prompt,
+        max_output_tokens=max_output_tokens,
+        progress=progress,
+        before_call=lambda: _report(progress, status="running", message="Contacting Gemini…"),
+    )
 
 
 def _summarize_chunk(

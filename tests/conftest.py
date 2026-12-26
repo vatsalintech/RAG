@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-STORE = Path(tempfile.mkdtemp(prefix="pdf-summarizer-tests-"))
-os.environ["PDF_SUMMARIZER_STORE"] = str(STORE)
+STORE = Path(tempfile.mkdtemp(prefix="askpdf-tests-"))
+os.environ["ASKPDF_STORE"] = str(STORE)
 
 
 @pytest.fixture(autouse=True)

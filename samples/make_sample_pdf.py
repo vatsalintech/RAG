@@ -5,7 +5,7 @@ from pathlib import Path
 
 PAGES = [
     [
-        "PDF Summarizer Sample Document",
+        "AskPDF Sample Document",
         "This sample file is used to test upload, preview, extraction, and summarization.",
         "Machine learning projects often begin with messy source documents.",
         "A reliable first step is to confirm that the file is a real PDF and that text can be extracted.",

@@ -23,11 +23,24 @@ def normalize_question(question: str) -> str:
     return re.sub(r"\s+", " ", (question or "").strip().lower())
 
 
+def index_content_hash(index: Dict) -> str:
+    digest = hashlib.sha256()
+    for chunk in index.get("chunks") or []:
+        page = str(chunk.get("page") if chunk.get("page") is not None else "")
+        text = str(chunk.get("text") or "")
+        digest.update(page.encode("utf-8"))
+        digest.update(b"\x00")
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\x1f")
+    return digest.hexdigest()[:16]
+
+
 def cache_identity(index: Dict, chat_model: str, embed_model: str) -> Dict:
     return {
         "embedModel": embed_model,
         "chatModel": chat_model,
         "chunkCount": int(index.get("chunkCount") or len(index.get("chunks") or [])),
+        "indexHash": index_content_hash(index),
     }
 
 

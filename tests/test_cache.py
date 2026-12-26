@@ -112,7 +112,7 @@ def test_embedding_cache_reuses_vectors(monkeypatch):
 
 
 def test_query_cache_invalidates_when_index_changes(tmp_path, monkeypatch):
-    monkeypatch.setenv("PDF_SUMMARIZER_STORE", str(tmp_path))
+    monkeypatch.setenv("ASKPDF_STORE", str(tmp_path))
     cache = empty_query_cache(INDEX, "chat", "test-embed")
     store_query_cache_entry(
         cache,
@@ -128,6 +128,20 @@ def test_query_cache_invalidates_when_index_changes(tmp_path, monkeypatch):
     changed = {**INDEX, "chunkCount": 2}
     reloaded = load_query_cache("doc1", changed, "chat", "test-embed")
     assert reloaded["entries"] == []
+
+    reindexed_same_count = {
+        **INDEX,
+        "chunks": [{"page": 5, "text": "The trial included 99 students.", "embedding": [1.0, 0.0]}],
+    }
+    reloaded_same_count = load_query_cache("doc1", reindexed_same_count, "chat", "test-embed")
+    assert reloaded_same_count["entries"] == []
+
+    reindexed_page_change = {
+        **INDEX,
+        "chunks": [{"page": 6, "text": "The trial included 42 students.", "embedding": [1.0, 0.0]}],
+    }
+    reloaded_page_change = load_query_cache("doc1", reindexed_page_change, "chat", "test-embed")
+    assert reloaded_page_change["entries"] == []
 
     invalidate_query_cache("doc1")
     assert load_query_cache("doc1", INDEX, "chat", "test-embed")["entries"] == []

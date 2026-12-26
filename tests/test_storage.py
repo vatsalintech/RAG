@@ -12,8 +12,8 @@ def test_stale_running_progress_is_recovered():
 
 
 def test_expired_and_incomplete_uploads_are_removed(tmp_path, monkeypatch):
-    monkeypatch.setenv("PDF_SUMMARIZER_STORE", str(tmp_path))
-    monkeypatch.setenv("PDF_SUMMARIZER_TTL_HOURS", "3")
+    monkeypatch.setenv("ASKPDF_STORE", str(tmp_path))
+    monkeypatch.setenv("ASKPDF_TTL_HOURS", "3")
 
     fresh_id = "freshdoc"
     old_id = "olddoc"
@@ -53,7 +53,7 @@ def test_expired_and_incomplete_uploads_are_removed(tmp_path, monkeypatch):
 
 
 def test_atomic_meta_write_keeps_previous_file_on_disk(tmp_path, monkeypatch):
-    monkeypatch.setenv("PDF_SUMMARIZER_STORE", str(tmp_path))
+    monkeypatch.setenv("ASKPDF_STORE", str(tmp_path))
     document = {
         "id": "abc123",
         "filename": "sample.pdf",

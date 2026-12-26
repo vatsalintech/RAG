@@ -1,4 +1,4 @@
-# PDF Summarizer
+# AskPDF
 
 A lightweight local web app for uploading up to 20 PDFs, previewing them, extracting text, generating summaries, and asking questions about the selected document with a small **RAG** pipeline on the **Gemini API**.
 
@@ -51,7 +51,7 @@ Optional:
 ```bash
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_EMBED_MODEL=gemini-embedding-001
-PDF_SUMMARIZER_CONFIDENTIAL_TERMS=Project Nightingale,internal-codename
+ASKPDF_CONFIDENTIAL_TERMS=Project Nightingale,internal-codename
 GEMINI_FREE_TIER_RPM=12
 GEMINI_FREE_TIER_TPM=200000
 ```
@@ -105,9 +105,9 @@ Repeated questions reuse saved answers. Similar questions can reuse an earlier a
 
 These checks are practical heuristics. They catch common attacks, not every possible wording.
 
-Full company data-loss prevention is not possible in this app by default. The PDF you upload is the document you asked to summarize or question, so ordinary facts from that file are allowed in answers. The app can redact passwords, API keys, tokens, and any confidential terms you list in `PDF_SUMMARIZER_CONFIDENTIAL_TERMS`.
+Full company data-loss prevention is not possible in this app by default. The PDF you upload is the document you asked to summarize or question, so ordinary facts from that file are allowed in answers. The app can redact passwords, API keys, tokens, and any confidential terms you list in `ASKPDF_CONFIDENTIAL_TERMS`.
 
-Uploaded PDFs, the last summary, the question index, and recent chat messages are stored locally in `uploads/` so a browser refresh can restore the session. Saved documents expire after 3 hours unless they are opened again. Override that window with `PDF_SUMMARIZER_TTL_HOURS`.
+Uploaded PDFs, the last summary, the question index, and recent chat messages are stored locally in `uploads/` so a browser refresh can restore the session. Saved documents expire after 3 hours unless they are opened again. Override that window with `ASKPDF_TTL_HOURS`.
 
 ## Notes
 

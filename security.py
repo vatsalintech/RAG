@@ -93,7 +93,7 @@ def _matches(text: str, patterns: Sequence[re.Pattern]) -> bool:
 
 
 def confidential_terms() -> List[str]:
-    raw = os.environ.get("PDF_SUMMARIZER_CONFIDENTIAL_TERMS") or ""
+    raw = os.environ.get("ASKPDF_CONFIDENTIAL_TERMS") or ""
     terms = []
     for item in raw.split(","):
         term = item.strip()

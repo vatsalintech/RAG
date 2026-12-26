@@ -1,5 +1,7 @@
+import gemini_client
 import rag
-from rag import ask_document, chunk_pages, cosine_similarity, retrieve_chunks
+import summarizer
+from rag import RagError, ask_document, chunk_pages, cosine_similarity, retrieve_chunks
 
 
 def test_chunk_pages_keeps_page_numbers_and_overlap():
@@ -46,6 +48,25 @@ def test_ask_document_returns_grounded_answer(monkeypatch):
     assert result["sources"][0]["page"] == 5
     assert result["grounded"] is True
     assert result["citations"][0]["page"] == 5
+
+
+def test_rag_shares_pacer_and_handles_daily_quota(monkeypatch):
+    assert rag.PACER is gemini_client.PACER
+    assert summarizer.PACER is gemini_client.PACER
+
+    paced = []
+    monkeypatch.setattr(gemini_client.PACER, "wait", lambda prompt, max_output_tokens=0, progress=None: paced.append((prompt, max_output_tokens)))
+
+    def fail_daily():
+        raise Exception("429 RESOURCE_EXHAUSTED GenerateRequestsPerDay exceeded")
+
+    try:
+        rag._with_retries(fail_daily, "answer the question", pace_text="hello world", max_output_tokens=100)
+        assert False, "expected RagError"
+    except RagError as exc:
+        assert exc.status_code == 429
+        assert "daily" in exc.message.lower()
+    assert paced == [("hello world", 100)]
     assert result["confidence"]["label"] == "high"
 
 
@@ -139,3 +160,22 @@ def test_followup_rewrites_question_before_retrieval(monkeypatch):
     assert seen["history"]
     assert "37%" in result["answer"]
     assert result["citations"][0]["page"] == 5
+
+
+def test_rag_shares_pacer_and_handles_daily_quota(monkeypatch):
+    assert rag.PACER is gemini_client.PACER
+    assert summarizer.PACER is gemini_client.PACER
+
+    paced = []
+    monkeypatch.setattr(gemini_client.PACER, "wait", lambda prompt, max_output_tokens=0, progress=None: paced.append((prompt, max_output_tokens)))
+
+    def fail_daily():
+        raise Exception("429 RESOURCE_EXHAUSTED GenerateRequestsPerDay exceeded")
+
+    try:
+        rag._with_retries(fail_daily, "answer the question", pace_text="hello world", max_output_tokens=100)
+        assert False, "expected RagError"
+    except RagError as exc:
+        assert exc.status_code == 429
+        assert "daily" in exc.message.lower()
+    assert paced == [("hello world", 100)]

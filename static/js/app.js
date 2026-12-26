@@ -2,7 +2,7 @@
   const pdfjsLib = window.pdfjsLib;
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdf.worker.min.js";
 
-  const STORAGE_KEY = "pdf-summarizer-session";
+  const STORAGE_KEY = "askpdf-session";
   const MAX_FILES = 20;
   const MIN_ZOOM = 0.5;
   const MAX_ZOOM = 3;

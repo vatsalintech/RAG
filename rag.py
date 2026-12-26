@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 import time
 from typing import Dict, List, Optional, Sequence
 
-from google import genai
 from google.genai import types
+
+from gemini_client import (
+    MAX_GEMINI_ATTEMPTS,
+    PACER,
+    api_key as _api_key,
+    call_with_retries,
+    chat_model as _chat_model,
+    embed_model as _embed_model,
+    get_client,
+)
 
 from cache import (
     flush_embedding_cache,
@@ -36,9 +44,7 @@ CHUNK_CHARS = 900
 CHUNK_OVERLAP = 160
 TOP_K = 4
 EMBED_BATCH_SIZE = 8
-MAX_GEMINI_ATTEMPTS = 5
 HISTORY_TURNS = 6
-RETRY_DELAY_RE = re.compile(r"retry(?:Delay|_delay)?['\":\s]+(\d+)", re.I)
 FOLLOWUP_RE = re.compile(
     r"\b("
     r"it|that|this|those|these|they|them|he|she|his|her|their|"
@@ -58,94 +64,19 @@ class RagError(Exception):
         self.status_code = status_code
 
 
-def _api_key() -> str:
-    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
+def _get_client():
+    return get_client(error_cls=RagError)
 
 
-def _chat_model() -> str:
-    return (os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
-
-
-def _embed_model() -> str:
-    return (os.environ.get("GEMINI_EMBED_MODEL") or "gemini-embedding-001").strip()
-
-
-def _get_client() -> genai.Client:
-    key = _api_key()
-    if not key:
-        raise RagError(
-            "Gemini API key is missing. Add GEMINI_API_KEY to a .env file in the project folder.",
-            503,
-        )
-    return genai.Client(api_key=key)
-
-
-def _is_rate_limit(message: str) -> bool:
-    lowered = message.lower()
-    return any(
-        token in lowered
-        for token in ("429", "resource_exhausted", "quota", "rate limit", "rate_limit")
+def _with_retries(action, label: str, *, pace_text: Optional[str] = None, max_output_tokens: int = 0):
+    return call_with_retries(
+        action,
+        label=label,
+        error_cls=RagError,
+        max_attempts=MAX_GEMINI_ATTEMPTS,
+        pace_text=pace_text,
+        max_output_tokens=max_output_tokens,
     )
-
-
-def _is_transient(message: str) -> bool:
-    lowered = message.lower()
-    return any(
-        token in lowered
-        for token in (
-            "503",
-            "unavailable",
-            "high demand",
-            "500",
-            "internal error",
-            "502",
-            "bad gateway",
-            "timeout",
-            "timed out",
-            "temporarily",
-            "try again later",
-            "connection reset",
-            "connection aborted",
-        )
-    )
-
-
-def _retry_wait_seconds(exc: Exception, attempt: int) -> int:
-    match = RETRY_DELAY_RE.search(str(exc))
-    if match:
-        return max(1, min(int(match.group(1)), 60))
-    return min(2 ** attempt, 20)
-
-
-def _with_retries(action, label: str):
-    last_error: Optional[Exception] = None
-    for attempt in range(1, MAX_GEMINI_ATTEMPTS + 1):
-        try:
-            return action()
-        except RagError:
-            raise
-        except Exception as exc:
-            last_error = exc
-            message = str(exc)
-            lowered = message.lower()
-            if "api key" in lowered or "permission" in lowered or "401" in lowered:
-                raise RagError(
-                    "Gemini rejected the API key. Check GEMINI_API_KEY in your .env file.",
-                    503,
-                ) from exc
-            retryable = _is_rate_limit(message) or _is_transient(message)
-            if retryable and attempt < MAX_GEMINI_ATTEMPTS:
-                time.sleep(_retry_wait_seconds(exc, attempt))
-                continue
-            if _is_rate_limit(message):
-                raise RagError(
-                    "Gemini free-tier limit was still reached after several retries. Wait a minute and try again.",
-                    429,
-                ) from exc
-            if _is_transient(message):
-                raise RagError("Gemini is currently busy. Please try again in a minute.", 503) from exc
-            raise RagError(f"Gemini could not {label} right now. Please try again.", 502) from exc
-    raise RagError(f"Gemini could not {label} right now. Please try again.", 502) from last_error
 
 
 def chunk_pages(pages: Sequence[Dict]) -> List[Dict]:
@@ -213,7 +144,12 @@ def embed_texts(texts: Sequence[str], *, task_type: str) -> List[List[float]]:
                     config=types.EmbedContentConfig(task_type=task_type),
                 )
 
-            response = _with_retries(call, "create embeddings")
+            response = _with_retries(
+                call,
+                "create embeddings",
+                pace_text="\n".join(batch),
+                max_output_tokens=0,
+            )
             embeddings = getattr(response, "embeddings", None) or []
             if len(embeddings) != len(batch):
                 raise RagError("Gemini returned an unexpected number of embeddings.")
@@ -357,7 +293,12 @@ def rewrite_followup(question: str, history: Optional[Sequence[Dict]]) -> str:
         )
 
     try:
-        response = _with_retries(call, "rewrite the follow-up question")
+        response = _with_retries(
+            call,
+            "rewrite the follow-up question",
+            pace_text=prompt,
+            max_output_tokens=180,
+        )
         raw = getattr(response, "text", None)
         data = _extract_json(raw or "")
         rewritten = str(data.get("question") or "").strip()
@@ -425,7 +366,12 @@ def answer_question(
             ),
         )
 
-    response = _with_retries(call, "answer the question")
+    response = _with_retries(
+        call,
+        "answer the question",
+        pace_text=prompt,
+        max_output_tokens=900,
+    )
     raw = getattr(response, "text", None)
     if not raw:
         raise RagError("Gemini returned an empty answer. Please try again.")
