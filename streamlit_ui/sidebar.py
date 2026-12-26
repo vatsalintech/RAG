@@ -1,4 +1,4 @@
-"""Left-column Documents & Summarize panels mirroring the desktop Flask UI."""
+"""Left-column Documents & Summarize panels for AskPDF."""
 
 from __future__ import annotations
 

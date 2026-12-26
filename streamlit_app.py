@@ -1,4 +1,4 @@
-"""AskPDF — Streamlit Community Cloud entrypoint matching the desktop Flask UI."""
+"""AskPDF — Streamlit entrypoint."""
 
 from __future__ import annotations
 
