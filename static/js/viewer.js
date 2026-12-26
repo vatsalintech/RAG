@@ -139,10 +139,9 @@
           : result.scope === "page"
             ? `page ${result.pages[0]}`
             : `pages ${result.pages.join(", ")}`;
-    const engineLabel = result.engine === "gemini" ? "Gemini" : "local";
     const modeLabel = result.mode === "chunked" ? ` · chunked (${result.chunkCount || "?"} parts)` : "";
     const wordsLabel = result.generatedWordCount ? ` · ${result.generatedWordCount} words` : "";
-    els.resultMeta.textContent = `${result.length} summary of ${scopeLabel} · ${engineLabel}${modeLabel}${wordsLabel}`;
+    els.resultMeta.textContent = `${result.length} summary of ${scopeLabel}${modeLabel}${wordsLabel}`;
     els.summaryText.textContent = result.summary;
     els.takeaways.innerHTML = result.takeaways.map((item) => `<li>${AskPDF.escapeHtml(item)}</li>`).join("");
     els.takeawaysBlock.classList.toggle("hidden", result.takeaways.length === 0);

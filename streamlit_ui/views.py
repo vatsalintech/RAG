@@ -117,83 +117,25 @@ def inject_styles() -> None:
             display: none !important;
           }
 
-          /* Unified Documents file cards */
-          [class*="st-key-doc_row_"] {
-            background: #ffffff !important;
-            border: 1px solid #d8d0c2 !important;
-            border-radius: 12px !important;
-            padding: 2px 4px !important;
-            margin-bottom: 6px !important;
-          }
-          [class*="st-key-doc_row_active_"] {
-            background: #1f4e5f !important;
-            border: 1px solid #1f4e5f !important;
-            color: #ffffff !important;
-          }
-          [class*="st-key-doc_row_"] [data-testid="stHorizontalBlock"] {
-            gap: 2px !important;
-          }
-          [class*="st-key-doc_row_"] button {
-            background: transparent !important;
-            border: 0 !important;
-            box-shadow: none !important;
-            min-height: 32px !important;
-            padding: 4px 6px !important;
-            border-radius: 8px !important;
-            color: #1c2430 !important;
-          }
-          [class*="st-key-doc_row_"] button:hover {
-            background: #f4eee3 !important;
-          }
-          [class*="st-key-doc_row_active_"] button,
-          [class*="st-key-doc_row_active_"] button p {
-            color: #ffffff !important;
-          }
-          [class*="st-key-doc_row_active_"] button:hover {
-            background: rgba(255, 255, 255, 0.14) !important;
-          }
-          [class*="st-key-select_"] button {
-            display: flex !important;
-            justify-content: flex-start !important;
-            text-align: left !important;
-          }
-          [class*="st-key-select_"] button p {
-            width: 100% !important;
-            text-align: left !important;
-            overflow: hidden !important;
-            text-overflow: ellipsis !important;
-            white-space: nowrap !important;
-            font-size: 0.88rem !important;
-            margin: 0 !important;
-          }
-          [class*="st-key-del_"] button,
-          [class*="st-key-del_"] button p {
-            color: #c43434 !important;
-            padding: 4px 2px !important;
-          }
-          [class*="st-key-doc_row_active_"] [class*="st-key-del_"] button,
-          [class*="st-key-doc_row_active_"] [class*="st-key-del_"] button p {
-            color: #ffb4b4 !important;
-          }
-          [class*="st-key-info_"] button {
-            padding: 4px 2px !important;
-            font-weight: 600 !important;
-          }
-
           /* Empty state: single unified dashed dropzone card */
           [class*="st-key-empty_dropzone"] > div > [data-testid="stVerticalBlockBorderWrapper"],
           .st-key-empty_dropzone {
             background: #fffdf8 !important;
             border: 2px dashed #c9bba6 !important;
             border-radius: 28px !important;
-            padding: 40px 28px 34px !important;
+            padding: 36px 28px 30px !important;
             text-align: center !important;
             box-shadow: 0 18px 40px rgba(28, 36, 48, 0.08) !important;
+          }
+          [class*="st-key-empty_dropzone"] h2,
+          [class*="st-key-empty_dropzone"] p,
+          [class*="st-key-empty_dropzone"] [data-testid="stMarkdownContainer"] {
+            text-align: center !important;
           }
           .askpdf-drop-badge {
             width: 72px;
             height: 72px;
-            margin: 0 auto 16px;
+            margin: 0 auto 14px;
             border-radius: 20px;
             display: grid;
             place-items: center;
@@ -203,20 +145,23 @@ def inject_styles() -> None:
             letter-spacing: 0.06em;
           }
           .askpdf-drop-title {
-            margin: 0 0 6px;
+            margin: 0 0 6px !important;
             font-family: "Iowan Old Style", Palatino, Georgia, serif;
             font-size: 1.65rem;
             color: #1c2430;
+            text-align: center !important;
           }
           .askpdf-drop-sub {
-            margin: 0 0 12px;
+            margin: 0 0 10px !important;
             color: #5d6876;
             font-size: 0.98rem;
+            text-align: center !important;
           }
           .askpdf-drop-hint {
-            margin: 12px 0 0;
+            margin: 12px 0 0 !important;
             color: #5d6876;
             font-size: 0.88rem;
+            text-align: center !important;
           }
           .askpdf-feature-card {
             background: #fffdf8;
@@ -239,7 +184,7 @@ def inject_styles() -> None:
             line-height: 1.5;
           }
 
-          /* Buttons — exact Streamlit .st-key-* targeting */
+          /* Base buttons — exact Streamlit .st-key-* targeting */
           button[kind="primary"] {
             background: #1f4e5f !important;
             border: 1px solid #1f4e5f !important;
@@ -257,6 +202,71 @@ def inject_styles() -> None:
             font-size: 0.88rem !important;
           }
           button[kind="secondary"]:hover { background: #f4eee3 !important; }
+
+          /* Unified Documents file cards (placed AFTER base button rules) */
+          [class*="st-key-doc_row_"] {
+            background: #ffffff !important;
+            border: 1px solid #d8d0c2 !important;
+            border-radius: 12px !important;
+            padding: 2px 4px !important;
+            margin-bottom: 6px !important;
+          }
+          [class*="st-key-doc_row_active_"] {
+            background: #f3ebe0 !important;
+            border: 1.5px solid #c45c26 !important;
+            color: #1c2430 !important;
+          }
+          [class*="st-key-doc_row_"] [data-testid="stHorizontalBlock"] {
+            gap: 2px !important;
+          }
+          [class*="st-key-doc_row_"] button[kind="secondary"],
+          [class*="st-key-doc_row_"] button[kind="primary"] {
+            background: transparent !important;
+            border: 0 !important;
+            box-shadow: none !important;
+            min-height: 32px !important;
+            padding: 4px 6px !important;
+            border-radius: 8px !important;
+            color: #1c2430 !important;
+          }
+          [class*="st-key-doc_row_"] button[kind="secondary"] p,
+          [class*="st-key-doc_row_"] button[kind="primary"] p {
+            color: #1c2430 !important;
+          }
+          [class*="st-key-doc_row_"] button[kind="secondary"]:hover,
+          [class*="st-key-doc_row_"] button[kind="primary"]:hover {
+            background: rgba(28, 36, 48, 0.06) !important;
+          }
+          [class*="st-key-select_"] button {
+            display: flex !important;
+            justify-content: flex-start !important;
+            text-align: left !important;
+          }
+          [class*="st-key-select_"] button p {
+            width: 100% !important;
+            text-align: left !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            white-space: nowrap !important;
+            font-size: 0.88rem !important;
+            font-weight: 500 !important;
+            margin: 0 !important;
+          }
+          [class*="st-key-doc_row_active_"] [class*="st-key-select_"] button p {
+            font-weight: 700 !important;
+          }
+          [class*="st-key-del_"] button[kind="secondary"],
+          [class*="st-key-del_"] button[kind="secondary"] p,
+          [class*="st-key-del_"] button[kind="primary"],
+          [class*="st-key-del_"] button[kind="primary"] p {
+            color: #c43434 !important;
+            padding: 4px 2px !important;
+          }
+          [class*="st-key-info_"] button[kind="secondary"],
+          [class*="st-key-info_"] button[kind="primary"] {
+            padding: 4px 2px !important;
+            font-weight: 600 !important;
+          }
           [class*="st-key-chat_scope_"] button {
             min-height: 34px !important;
             padding: 0.3rem 0.5rem !important;
@@ -304,11 +314,12 @@ def inject_styles() -> None:
             padding: 6px 10px 8px;
             margin: 2px 0 2px;
             font-size: 0.82rem;
+            color: #1c2430;
           }
           .askpdf-doc-info.active {
-            background: rgba(255, 255, 255, 0.1);
-            border-top-color: rgba(255, 255, 255, 0.18);
-            color: #ffffff;
+            background: #ebe2d3;
+            border-top: 1px solid #d8c8b1;
+            color: #1c2430;
           }
           .askpdf-doc-info div {
             display: flex;
@@ -316,7 +327,7 @@ def inject_styles() -> None:
             padding: 2px 0;
           }
           .askpdf-doc-info span { color: #5d6876; }
-          .askpdf-doc-info.active span { color: rgba(255, 255, 255, 0.8); }
+          .askpdf-doc-info.active span { color: #5d6876; }
 
           /* Summary & chat */
           .askpdf-meta {
@@ -500,7 +511,9 @@ def render_results_column(active: Dict) -> None:
             return
 
         _run_pending_summary()
-        st.button("Ask this PDF", key="open_chat_btn", type="primary")
+        if st.button("Ask this PDF", key="open_chat_btn", type="primary"):
+            st.session_state["chat_open"] = True
+            st.rerun()
 
         result = redact_result(active.get("lastResult") or st.session_state.get("library_result"))
         export_doc = {"filename": active["filename"], "pageCount": active["pageCount"]}
@@ -549,8 +562,8 @@ def render_results_column(active: Dict) -> None:
             mode_label = f" · chunked ({result.get('chunkCount')} parts)" if result.get("mode") == "chunked" else ""
             words_label = f" · {result['generatedWordCount']} words" if result.get("generatedWordCount") else ""
             st.markdown(
-                f'<div class="askpdf-meta">{html.escape(result["length"])} summary of {html.escape(scope_label)} '
-                f'· Gemini{html.escape(mode_label)}{html.escape(words_label)}</div>',
+                f'<div class="askpdf-meta">{html.escape(result["length"])} summary of {html.escape(scope_label)}'
+                f'{html.escape(mode_label)}{html.escape(words_label)}</div>',
                 unsafe_allow_html=True,
             )
             escaped_summary = html.escape(result["summary"]).replace("\n", "<br>")
