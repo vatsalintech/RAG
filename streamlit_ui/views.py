@@ -217,7 +217,8 @@ def inject_styles() -> None:
             border-radius: 12px !important;
             padding: 0 !important;
             margin: 0 !important;
-            overflow: hidden !important;
+            height: auto !important;
+            overflow: visible !important;
           }
           [class*="st-key-doc_row_"] [data-testid="stVerticalBlock"] {
             gap: 0 !important;
@@ -315,22 +316,29 @@ def inject_styles() -> None:
           }
 
           /* File info card — contained neatly with crisp contrast */
-          [class*="st-key-doc_row_"] [data-testid="stElementContainer"] {
+          [class*="st-key-doc_row_"] [data-testid="stElementContainer"],
+          [class*="st-key-doc_row_"] [data-testid="stMarkdown"],
+          [class*="st-key-doc_row_"] [data-testid="stMarkdownContainer"] {
             margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
           }
           .askpdf-doc-info {
             width: 100%;
             box-sizing: border-box;
             background: #e8e1d5;
             border-top: 1px solid #cfc4b2;
-            padding: 7px 12px;
+            border-radius: 0 0 11px 11px;
+            padding: 8px 12px 11px;
             margin: 0;
             font-size: 0.81rem;
+            line-height: 1.4;
             color: #1c2430;
           }
           .askpdf-doc-info.active {
             background: #e3d3bc;
             border-top: 1px solid #cfa98a;
+            border-radius: 0 0 10.5px 10.5px;
             color: #1c2430;
           }
           .askpdf-doc-info div {

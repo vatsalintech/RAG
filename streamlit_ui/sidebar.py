@@ -103,6 +103,7 @@ def render_left_column(active: Dict) -> None:
                 before = len(st.session_state["doc_order"])
                 ingest_uploads(more_files)
                 if len(st.session_state["doc_order"]) > before:
+                    st.session_state["uploader_key"] += 1
                     st.rerun()
 
     # Summarize panel

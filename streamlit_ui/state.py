@@ -119,6 +119,7 @@ def ingest_uploads(uploaded_files) -> None:
         doc_id = uuid.uuid4().hex
         docs[doc_id] = {
             "id": doc_id,
+            "uploadSig": sig,
             "filename": uploaded.name,
             "bytes": data,
             "sizeBytes": len(data),
@@ -147,7 +148,9 @@ def ingest_uploads(uploaded_files) -> None:
 
 
 def remove_document(doc_id: str) -> None:
-    st.session_state["docs"].pop(doc_id, None)
+    removed = st.session_state["docs"].pop(doc_id, None)
+    if removed and removed.get("uploadSig"):
+        st.session_state["processed_uploads"].discard(removed["uploadSig"])
     st.session_state["doc_order"] = [item for item in st.session_state["doc_order"] if item != doc_id]
     st.session_state["open_doc_info"].discard(doc_id)
     st.session_state["library_query_cache"] = None
