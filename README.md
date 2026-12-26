@@ -88,13 +88,13 @@ Default model: `gemini-3.5-flash-lite` because it has a stronger free-tier daily
 
 1. After upload, split the cleaned PDF text into small overlapping chunks
 2. Create Gemini embeddings for those chunks and store them locally
-3. When you ask a question, retrieve the closest chunks
-4. Ask Gemini to answer only from those excerpts and return the page numbers used
-5. Score retrieval confidence, abstain if support is weak, verify numeric claims, attach citations, and flag conflicting statements in the same PDF
+3. When you ask a follow-up, rewrite it into a standalone question using recent chat history, then retrieve the closest chunks
+4. Ask Gemini to answer only from those excerpts, using the conversation to understand references such as "the second one"
+5. Score retrieval confidence, abstain if support is weak, verify material numbers against the full PDF text, keep citations that actually support the answer, and flag conflicting statements in the same PDF
 
 This is a light RAG setup. It does not install a local embedding model or a separate vector database.
 
-Repeated questions reuse saved answers. Similar questions can reuse an earlier answer or retrieved excerpts. Embeddings are stored so the same text is not embedded twice. A document's question cache is cleared when that PDF is removed, expires, or is reindexed.
+Repeated questions reuse saved answers. Similar questions can reuse an earlier answer or retrieved excerpts. Follow-up questions are cached with the recent chat history so "What about the second one?" does not reuse an answer from a different conversation. Embeddings are stored so the same text is not embedded twice. A document's question cache is cleared when that PDF is removed, expires, or is reindexed.
 
 ## Safety checks
 

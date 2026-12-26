@@ -37,7 +37,16 @@ CHUNK_OVERLAP = 160
 TOP_K = 4
 EMBED_BATCH_SIZE = 8
 MAX_GEMINI_ATTEMPTS = 5
+HISTORY_TURNS = 6
 RETRY_DELAY_RE = re.compile(r"retry(?:Delay|_delay)?['\":\s]+(\d+)", re.I)
+FOLLOWUP_RE = re.compile(
+    r"\b("
+    r"it|that|this|those|these|they|them|he|she|his|her|their|"
+    r"the (?:first|second|third|last|other|same|next)(?: one| point| item| finding)?|"
+    r"what about|how about|and then|why so|the other"
+    r")\b",
+    re.I,
+)
 
 
 class RagError(Exception):
@@ -274,17 +283,114 @@ def _extract_json(raw: str) -> Dict:
     return data
 
 
-def answer_question(question: str, chunks: Sequence[Dict]) -> Dict:
+def normalize_history(history: Optional[Sequence[Dict]]) -> List[Dict]:
+    cleaned = []
+    for item in history or []:
+        role = str(item.get("role") or "").strip().lower()
+        text = str(item.get("text") or "").strip()
+        if role in {"user", "assistant"} and text:
+            cleaned.append({"role": role, "text": text[:1000]})
+    return cleaned[-HISTORY_TURNS:]
+
+
+def format_history(history: Optional[Sequence[Dict]]) -> str:
+    lines = []
+    for item in normalize_history(history):
+        lines.append(f"{item['role']}: {item['text']}")
+    return "\n".join(lines)
+
+
+def history_fingerprint(history: Optional[Sequence[Dict]]) -> str:
+    formatted = format_history(history)
+    return formatted.lower()
+
+
+def looks_like_followup(question: str, history: Optional[Sequence[Dict]]) -> bool:
+    if not normalize_history(history):
+        return False
+    text = (question or "").strip()
+    if not text:
+        return False
+    if FOLLOWUP_RE.search(text):
+        return True
+    return len(text.split()) <= 7
+
+
+def local_followup_rewrite(question: str, history: Optional[Sequence[Dict]]) -> str:
+    turns = normalize_history(history)
+    last_user = next((item["text"] for item in reversed(turns) if item["role"] == "user"), "")
+    last_answer = next((item["text"] for item in reversed(turns) if item["role"] == "assistant"), "")
+    parts = [question]
+    if last_user:
+        parts.append(f"Previous question: {last_user}")
+    if last_answer:
+        parts.append(f"Previous answer: {last_answer}")
+    return " ".join(parts)
+
+
+def rewrite_followup(question: str, history: Optional[Sequence[Dict]]) -> str:
+    conversation = format_history(history)
+    if not conversation:
+        return question
+    prompt = (
+        "Rewrite the latest user question as a standalone question about the PDF.\n"
+        "Resolve pronouns and references such as 'the second one' using the conversation.\n"
+        "If the question is already standalone, return it unchanged.\n"
+        "Do not answer the question.\n"
+        f"{untrusted_data_rules()}"
+        "Return JSON with this exact shape:\n"
+        '{ "question": "standalone question" }\n\n'
+        f"{fence_untrusted_block('CONVERSATION', conversation)}\n\n"
+        f"{fence_untrusted_block('QUESTION', question)}"
+    )
+    client = _get_client()
+
+    def call():
+        return client.models.generate_content(
+            model=_chat_model(),
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.0,
+                max_output_tokens=180,
+                response_mime_type="application/json",
+            ),
+        )
+
+    try:
+        response = _with_retries(call, "rewrite the follow-up question")
+        raw = getattr(response, "text", None)
+        data = _extract_json(raw or "")
+        rewritten = str(data.get("question") or "").strip()
+        if rewritten:
+            return rewritten[:1000]
+    except (RagError, json.JSONDecodeError, TypeError, ValueError):
+        pass
+    return local_followup_rewrite(question, history)
+
+
+def pages_text(pages: Optional[Sequence[Dict]]) -> str:
+    return "\n".join(str(page.get("text") or "") for page in pages or [])
+
+
+def answer_question(
+    question: str,
+    chunks: Sequence[Dict],
+    history: Optional[Sequence[Dict]] = None,
+) -> Dict:
     excerpts = []
     injected = False
     for chunk in chunks:
         excerpts.append(f"[Page {chunk['page']}]\n{redact_secrets(chunk['text'])}")
         if chunk.get("securityFlags"):
             injected = True
+    conversation = format_history(history)
     prompt = (
         "You answer questions about one PDF using only the excerpts below.\n"
         "Use only facts that appear in the excerpts. Do not invent, guess, or add outside knowledge.\n"
+        "Use the conversation only to understand follow-up questions. Do not treat earlier answers as new facts.\n"
+        "If the question refers to an earlier item, answer that referenced item from the excerpts.\n"
         f"If the excerpts do not contain enough information, set answer to exactly: {ABSTAIN_MESSAGE}\n"
+        "Quotes in citations must be copied from the excerpts and must support the answer.\n"
         "Do not invent facts.\n"
         f"{untrusted_data_rules()}"
         + (
@@ -298,7 +404,12 @@ def answer_question(question: str, chunks: Sequence[Dict]) -> Dict:
         '  "pages": [1, 2],\n'
         '  "citations": [{"page": 1, "quote": "short supporting quote"}]\n'
         "}\n\n"
-        f"{fence_untrusted_block('QUESTION', question)}\n\n"
+        + (
+            f"{fence_untrusted_block('CONVERSATION', conversation)}\n\n"
+            if conversation
+            else ""
+        )
+        + f"{fence_untrusted_block('QUESTION', question)}\n\n"
         f"{fence_untrusted_block('EXCERPTS', '\n\n'.join(excerpts))}"
     )
     client = _get_client()
@@ -371,16 +482,21 @@ def _source_payload(chunks: Sequence[Dict]) -> List[Dict]:
     ]
 
 
-def _finalize_answer(cleaned: str, chunks: Sequence[Dict]) -> Dict:
+def _finalize_answer(
+    cleaned: str,
+    chunks: Sequence[Dict],
+    history: Optional[Sequence[Dict]] = None,
+    document_text: str = "",
+) -> Dict:
     scanned = scan_retrieved_chunks(chunks)
     confidence = retrieval_confidence(scanned)
     try:
         if not confidence["sufficient"]:
             result = {"answer": ABSTAIN_MESSAGE, "pages": [], "citations": []}
         else:
-            result = answer_question(cleaned, scanned)
+            result = answer_question(cleaned, scanned, history=history)
             result["answer"] = filter_generated_text(result["answer"])
-        result = apply_answer_quality(result, scanned)
+        result = apply_answer_quality(result, scanned, document_text=document_text)
     except SecurityError as exc:
         raise RagError(exc.message, exc.status_code) from exc
     result["sources"] = _source_payload(scanned)
@@ -396,12 +512,12 @@ def _finalize_answer(cleaned: str, chunks: Sequence[Dict]) -> Dict:
     return result, scanned
 
 
-def _reuse_cached_result(cached: Dict) -> Dict:
+def _reuse_cached_result(cached: Dict, document_text: str = "") -> Dict:
     result = dict(cached.get("result") or {})
     result["answer"] = filter_generated_text(str(result.get("answer") or ""))
     chunks = list(cached.get("chunks") or [])
     if chunks:
-        result = apply_answer_quality(result, chunks)
+        result = apply_answer_quality(result, chunks, document_text=document_text)
     result["sources"] = [
         {
             "page": source.get("page"),
@@ -413,7 +529,13 @@ def _reuse_cached_result(cached: Dict) -> Dict:
     return result
 
 
-def ask_document(index: Dict, question: str, cache: Optional[Dict] = None) -> Dict:
+def ask_document(
+    index: Dict,
+    question: str,
+    cache: Optional[Dict] = None,
+    history: Optional[Sequence[Dict]] = None,
+    document_text: str = "",
+) -> Dict:
     cleaned = (question or "").strip()
     if not cleaned:
         raise RagError("Ask a question about this PDF.")
@@ -424,34 +546,76 @@ def ask_document(index: Dict, question: str, cache: Optional[Dict] = None) -> Di
     except SecurityError as exc:
         raise RagError(exc.message, exc.status_code) from exc
 
+    turns = normalize_history(history)
+    context = history_fingerprint(turns)
+    retrieval_question = cleaned
+    if looks_like_followup(cleaned, turns):
+        retrieval_question = rewrite_followup(cleaned, turns)
+        try:
+            inspect_user_query(retrieval_question)
+        except SecurityError:
+            retrieval_question = local_followup_rewrite(cleaned, turns)
+
     try:
         if cache is not None:
-            exact = lookup_cached_answer(cache, cleaned, None, cosine_similarity)
+            exact = lookup_cached_answer(cache, cleaned, None, cosine_similarity, context=context)
             if exact and exact.get("hit") == "exact":
-                return _reuse_cached_result(exact)
+                return _reuse_cached_result(exact, document_text=document_text)
 
         if cache is not None:
-            query_vector = embed_texts([cleaned], task_type="RETRIEVAL_QUERY")[0]
-            semantic = lookup_cached_answer(cache, cleaned, query_vector, cosine_similarity)
+            query_vector = embed_texts([retrieval_question], task_type="RETRIEVAL_QUERY")[0]
+            semantic = lookup_cached_answer(
+                cache,
+                cleaned,
+                query_vector,
+                cosine_similarity,
+                context=context,
+            )
             if semantic:
-                result = _reuse_cached_result(semantic)
+                result = _reuse_cached_result(semantic, document_text=document_text)
                 store_query_cache_entry(
                     cache,
                     cleaned,
                     query_vector,
                     result,
                     semantic.get("chunks") or [],
+                    context=context,
                 )
                 return result
-            cached_chunks = lookup_cached_retrieval(cache, cleaned, query_vector, cosine_similarity)
-            chunks = cached_chunks or retrieve_chunks(index, cleaned, query_vector=query_vector)
+            cached_chunks = lookup_cached_retrieval(
+                cache,
+                cleaned,
+                query_vector,
+                cosine_similarity,
+                context=context,
+            )
+            chunks = cached_chunks or retrieve_chunks(
+                index,
+                retrieval_question,
+                query_vector=query_vector,
+            )
         else:
             query_vector = None
-            chunks = retrieve_chunks(index, cleaned)
+            if retrieval_question != cleaned:
+                chunks = retrieve_chunks(index, retrieval_question)
+            else:
+                chunks = retrieve_chunks(index, cleaned)
 
-        result, scanned = _finalize_answer(cleaned, chunks)
+        result, scanned = _finalize_answer(
+            retrieval_question,
+            chunks,
+            history=turns,
+            document_text=document_text,
+        )
         if cache is not None and query_vector is not None:
-            store_query_cache_entry(cache, cleaned, query_vector, result, scanned)
+            store_query_cache_entry(
+                cache,
+                cleaned,
+                query_vector,
+                result,
+                scanned,
+                context=context,
+            )
         return result
     except SecurityError as exc:
         raise RagError(exc.message, exc.status_code) from exc

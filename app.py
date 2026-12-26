@@ -20,7 +20,7 @@ from storage import cleanup_expired, delete_document as delete_stored_document
 from storage import interrupted_progress, load_all_documents, load_document
 from storage import save_document, save_index, save_meta, store_dir
 from cache import invalidate_query_cache, load_query_cache, save_query_cache
-from rag import RagError, ask_document, build_index
+from rag import RagError, ask_document, build_index, pages_text
 from rag import _chat_model, _embed_model
 from security import SecurityError, redact_chat_history, redact_pages, redact_result
 from summarizer import SummarizerError, summarize_library, summarize_pages
@@ -654,7 +654,13 @@ def ask_document_route(doc_id: str):
                 raise RagError(document.get("ragError") or "This PDF is not ready for questions.", 503)
             raise RagError("This PDF is still being prepared for questions. Try again in a moment.", 409)
         cache = load_query_cache(doc_id, document["index"], _chat_model(), _embed_model())
-        result = ask_document(document["index"], question, cache=cache)
+        result = ask_document(
+            document["index"],
+            question,
+            cache=cache,
+            history=document.get("chatHistory") or [],
+            document_text=pages_text(document.get("pages") or []),
+        )
         save_query_cache(doc_id, cache)
         history = list(document.get("chatHistory") or [])
         history.append({"role": "user", "text": question})

@@ -89,7 +89,7 @@ def test_retrieval_cache_reuses_chunks(monkeypatch):
     monkeypatch.setattr(
         rag,
         "answer_question",
-        lambda question, chunks: {"answer": "The trial included 42 students.", "pages": [5]},
+        lambda question, chunks, history=None: {"answer": "The trial included 42 students.", "pages": [5]},
     )
     result = ask_document(INDEX, "Tell me the student count from the study.", cache=cache)
     assert "42" in result["answer"]
@@ -131,3 +131,47 @@ def test_query_cache_invalidates_when_index_changes(tmp_path, monkeypatch):
 
     invalidate_query_cache("doc1")
     assert load_query_cache("doc1", INDEX, "chat", "test-embed")["entries"] == []
+
+
+def test_followup_cache_is_separated_by_history(monkeypatch):
+    cache = empty_query_cache(INDEX, "chat", "test-embed")
+    store_query_cache_entry(
+        cache,
+        "What about the second one?",
+        [1.0, 0.0],
+        {
+            "answer": "The second finding was a 37% drop.",
+            "pages": [5],
+            "sources": [{"page": 5, "snippet": "37% drop"}],
+        },
+        [{"page": 5, "text": "The second finding was a 37% drop.", "score": 0.99}],
+        context="user: what were the findings?\nassistant: first 42 students, second 37% drop.",
+    )
+    monkeypatch.setattr(rag, "rewrite_followup", lambda question, history: "What was the second finding?")
+    monkeypatch.setattr(rag, "embed_texts", lambda texts, task_type: [[0.2, 0.8]])
+    monkeypatch.setattr(
+        rag,
+        "retrieve_chunks",
+        lambda *args, **kwargs: [
+            {"page": 5, "text": "The second finding was a 37% drop in reading time.", "score": 0.91}
+        ],
+    )
+    monkeypatch.setattr(
+        rag,
+        "answer_question",
+        lambda question, chunks, history=None: {
+            "answer": "The second finding was a 37% drop in reading time.",
+            "pages": [5],
+        },
+    )
+    result = ask_document(
+        INDEX,
+        "What about the second one?",
+        cache=cache,
+        history=[
+            {"role": "user", "text": "How many schools were studied?"},
+            {"role": "assistant", "text": "The report covered 12 schools, then 19."},
+        ],
+    )
+    assert result.get("cacheHit") != "exact"
+    assert "37%" in result["answer"]

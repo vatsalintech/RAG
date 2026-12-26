@@ -100,7 +100,7 @@ def test_ask_endpoint_uses_ready_index(monkeypatch):
     monkeypatch.setattr(
         app_module,
         "ask_document",
-        lambda index, question, cache=None: {
+        lambda index, question, cache=None, history=None, document_text="": {
             "answer": "The sample PDF is used for upload tests.",
             "pages": [1],
             "sources": [{"page": 1, "snippet": "Sample text"}],

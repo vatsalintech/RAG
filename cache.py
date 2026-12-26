@@ -79,10 +79,14 @@ def _best_entry(
     query_embedding: Optional[Sequence[float]],
     threshold: float,
     cosine_similarity,
+    context: str = "",
 ) -> Optional[Dict]:
     normalized = normalize_question(question)
+    expected_context = context or ""
     entries = cache.get("entries") or []
     for entry in entries:
+        if (entry.get("context") or "") != expected_context:
+            continue
         if entry.get("normalized") == normalized:
             return entry
     if not query_embedding:
@@ -90,6 +94,8 @@ def _best_entry(
     best = None
     best_score = threshold
     for entry in entries:
+        if (entry.get("context") or "") != expected_context:
+            continue
         embedding = entry.get("embedding") or []
         score = cosine_similarity(query_embedding, embedding)
         if score >= best_score:
@@ -103,6 +109,7 @@ def lookup_cached_answer(
     question: str,
     query_embedding: Optional[Sequence[float]],
     cosine_similarity,
+    context: str = "",
 ) -> Optional[Dict]:
     entry = _best_entry(
         cache,
@@ -110,6 +117,7 @@ def lookup_cached_answer(
         query_embedding,
         SEMANTIC_ANSWER_THRESHOLD,
         cosine_similarity,
+        context=context,
     )
     if not entry or not entry.get("result"):
         return None
@@ -122,6 +130,7 @@ def lookup_cached_retrieval(
     question: str,
     query_embedding: Optional[Sequence[float]],
     cosine_similarity,
+    context: str = "",
 ) -> Optional[List[Dict]]:
     entry = _best_entry(
         cache,
@@ -129,6 +138,7 @@ def lookup_cached_retrieval(
         query_embedding,
         SEMANTIC_RETRIEVAL_THRESHOLD,
         cosine_similarity,
+        context=context,
     )
     chunks = (entry or {}).get("chunks") or []
     return [dict(chunk) for chunk in chunks] if chunks else None
@@ -140,13 +150,23 @@ def store_query_cache_entry(
     embedding: Sequence[float],
     result: Dict,
     chunks: Sequence[Dict],
+    context: str = "",
 ) -> Dict:
     normalized = normalize_question(question)
-    entries = [entry for entry in cache.get("entries") or [] if entry.get("normalized") != normalized]
+    expected_context = context or ""
+    entries = [
+        entry
+        for entry in cache.get("entries") or []
+        if not (
+            entry.get("normalized") == normalized
+            and (entry.get("context") or "") == expected_context
+        )
+    ]
     entries.append(
         {
             "question": question,
             "normalized": normalized,
+            "context": expected_context,
             "embedding": [float(value) for value in embedding],
             "result": {
                 "answer": result.get("answer"),

@@ -38,7 +38,7 @@ def test_ask_document_returns_grounded_answer(monkeypatch):
     monkeypatch.setattr(
         rag,
         "answer_question",
-        lambda question, chunks: {"answer": "Reading time fell by 37%.", "pages": [5]},
+        lambda question, chunks, history=None: {"answer": "Reading time fell by 37%.", "pages": [5]},
     )
     result = ask_document({"chunks": [{"page": 5, "text": "x", "embedding": [1.0]}]}, "What changed?")
     assert "37%" in result["answer"]
@@ -60,7 +60,7 @@ def test_ask_document_abstains_when_retrieval_is_weak(monkeypatch):
     monkeypatch.setattr(
         rag,
         "answer_question",
-        lambda question, chunks: (_ for _ in ()).throw(AssertionError("should not generate")),
+        lambda question, chunks, history=None: (_ for _ in ()).throw(AssertionError("should not generate")),
     )
     result = ask_document({"chunks": [{"page": 1, "text": "x", "embedding": [1.0]}]}, "What is the revenue?")
     assert result["abstained"] is True
@@ -82,7 +82,7 @@ def test_ask_document_redacts_secrets_from_answers_and_sources(monkeypatch):
     monkeypatch.setattr(
         rag,
         "answer_question",
-        lambda question, chunks: {
+        lambda question, chunks, history=None: {
             "answer": "The trial key is api_key=super-secret-value.",
             "pages": [2],
         },
@@ -91,3 +91,51 @@ def test_ask_document_redacts_secrets_from_answers_and_sources(monkeypatch):
     assert "super-secret-value" not in result["answer"]
     assert "super-secret-value" not in result["sources"][0]["snippet"]
     assert "[REDACTED SECRET]" in result["answer"]
+
+
+def test_followup_rewrites_question_before_retrieval(monkeypatch):
+    seen = {}
+
+    monkeypatch.setattr(
+        rag,
+        "rewrite_followup",
+        lambda question, history: "What was the second finding?",
+    )
+
+    def retrieve(index, question, top_k=4, query_vector=None):
+        seen["question"] = question
+        return [
+            {
+                "page": 5,
+                "text": "The second finding was a 37% drop in reading time.",
+                "score": 0.9,
+            }
+        ]
+
+    monkeypatch.setattr(rag, "retrieve_chunks", retrieve)
+    def answer(question, chunks, history=None):
+        seen["answered"] = question
+        seen["history"] = history
+        return {
+            "answer": "The second finding was a 37% drop in reading time.",
+            "pages": [5],
+            "citations": [
+                {"page": 5, "quote": "The second finding was a 37% drop in reading time."}
+            ],
+        }
+
+    monkeypatch.setattr(rag, "answer_question", answer)
+    history = [
+        {"role": "user", "text": "What were the two main findings?"},
+        {"role": "assistant", "text": "The first was 42 students. The second was a 37% drop."},
+    ]
+    result = ask_document(
+        {"chunks": [{"page": 5, "text": "x", "embedding": [1.0]}]},
+        "What about the second one?",
+        history=history,
+    )
+    assert seen["question"] == "What was the second finding?"
+    assert seen["answered"] == "What was the second finding?"
+    assert seen["history"]
+    assert "37%" in result["answer"]
+    assert result["citations"][0]["page"] == 5
