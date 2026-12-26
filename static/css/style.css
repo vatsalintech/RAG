@@ -137,34 +137,109 @@ h1, h2, h3, .brand-mark {
 .file-list {
   display: grid;
   gap: 8px;
-  max-height: 280px;
+  max-height: 360px;
   overflow: auto;
   margin-bottom: 12px;
 }
 
-.file-item {
-  width: 100%;
-  text-align: left;
+.file-card {
   border: 1px solid var(--line);
   background: white;
-  color: var(--ink);
   border-radius: 12px;
-  padding: 9px 12px;
-  cursor: pointer;
-  font: inherit;
+  overflow: hidden;
 }
 
-.file-item.active {
+.file-card.active {
   background: var(--brand);
   border-color: var(--brand);
   color: white;
 }
 
-.file-item span {
-  display: block;
-  font-size: 0.8rem;
-  opacity: 0.8;
-  margin-top: 2px;
+.file-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px;
+  align-items: center;
+  padding: 6px 6px 6px 4px;
+}
+
+.file-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 10px;
+  padding: 6px 8px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.file-icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.file-card:not(.active) .file-icon-btn:hover,
+.file-card:not(.active) .file-item:hover {
+  background: #f4eee3;
+}
+
+.file-card.active .file-icon-btn:hover,
+.file-card.active .file-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.file-icon-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.file-delete {
+  color: #c43434;
+}
+
+.file-card.active .file-delete {
+  color: #ffb4b4;
+}
+
+.file-info {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.file-info div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.86rem;
+}
+
+.file-info dt {
+  color: var(--muted);
+}
+
+.file-card.active .file-info dt {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.file-info dd {
+  margin: 0;
+  font-weight: 600;
 }
 
 .file-actions {
@@ -184,11 +259,6 @@ h1, h2, h3, .brand-mark {
 }
 
 .panel-head h2 { margin: 0; font-size: 1.2rem; }
-
-.meta { margin: 0; display: grid; gap: 12px; }
-.meta div { display: grid; gap: 2px; }
-.meta dt { color: var(--muted); font-size: 0.82rem; }
-.meta dd { margin: 0; font-weight: 600; word-break: break-word; }
 
 fieldset {
   border: 0;
@@ -264,6 +334,37 @@ legend {
 
 .page-chip { min-width: 42px; padding: 7px 8px; }
 
+.preview-head {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.zoom-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.zoom-controls .btn {
+  min-width: 36px;
+  padding: 7px 10px;
+}
+
+#zoom-label {
+  min-width: 48px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
 .pager {
   display: flex;
   gap: 8px;
@@ -286,14 +387,15 @@ legend {
     #f7f1e6;
   border-radius: 14px;
   min-height: 480px;
+  max-height: min(75vh, 760px);
   display: grid;
-  place-items: center;
+  place-items: safe center;
   overflow: auto;
   padding: 16px;
 }
 
 #pdf-canvas {
-  max-width: 100%;
+  max-width: none;
   box-shadow: 0 10px 30px rgba(28, 36, 48, 0.16);
   background: white;
 }
@@ -310,6 +412,27 @@ legend {
 
 .export-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
+.viewer-panel,
+.results-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.results-panel {
+  position: relative;
+  overflow: hidden;
+}
+
+.chat-launch { margin-bottom: 14px; }
+
+.summary-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
 .summary-text {
   line-height: 1.65;
   font-size: 1.02rem;
@@ -320,20 +443,28 @@ legend {
 .takeaways, #takeaways { padding-left: 18px; }
 #takeaways li { margin: 8px 0; }
 
-.chat-panel {
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+.chat-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  background: var(--paper);
+  border-radius: var(--radius);
 }
-.chat-panel .panel-head { align-items: baseline; }
-.chat-panel h2 { margin-bottom: 0; }
+.chat-drawer .panel-head { align-items: flex-start; }
+.chat-drawer h2 { margin-bottom: 4px; }
+.chat-actions { display: flex; gap: 6px; }
 #rag-status { margin: 0; font-size: 0.88rem; }
 .chat-log {
   display: grid;
+  align-content: start;
   gap: 10px;
-  max-height: 280px;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  margin: 12px 0;
+  margin: 4px 0 12px;
   padding-right: 4px;
 }
 .chat-msg {
@@ -346,6 +477,18 @@ legend {
 .chat-msg.assistant { background: #f7f3eb; }
 .chat-sources { margin: 6px 0 0; color: var(--muted); font-size: 0.85rem; }
 .chat-msg.assistant .chat-sources { white-space: normal; }
+.citation-toggle {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.citation-list { margin-top: 4px; }
 .chat-form {
   display: grid;
   grid-template-columns: 1fr auto;

@@ -4,19 +4,28 @@
 
   const STORAGE_KEY = "pdf-summarizer-session";
   const MAX_FILES = 20;
+  const MIN_ZOOM = 0.5;
+  const MAX_ZOOM = 3;
+  const ZOOM_STEP = 0.1;
   const state = {
     document: null,
     library: [],
     pdf: null,
     page: 1,
+    zoom: 1,
     length: "medium",
     selectedPages: new Set(),
     result: null,
     rendering: false,
+    renderQueued: false,
     polling: false,
     ragPolling: false,
     asking: false,
     watchId: 0,
+    chatOpen: false,
+    chatHistory: [],
+    openCitations: new Set(),
+    openDocInfo: new Set(),
   };
 
   const els = {
@@ -28,14 +37,9 @@
     addFileInput: document.getElementById("add-file-input"),
     browseBtn: document.getElementById("browse-btn"),
     addFilesBtn: document.getElementById("add-files-btn"),
-    removeBtn: document.getElementById("remove-btn"),
     clearBtn: document.getElementById("clear-btn"),
     fileList: document.getElementById("file-list"),
     docCount: document.getElementById("doc-count"),
-    metaFilename: document.getElementById("meta-filename"),
-    metaSize: document.getElementById("meta-size"),
-    metaPages: document.getElementById("meta-pages"),
-    metaWords: document.getElementById("meta-words"),
     pagePicker: document.getElementById("page-picker"),
     summarizeBtn: document.getElementById("summarize-btn"),
     progressWrap: document.getElementById("progress-wrap"),
@@ -46,6 +50,10 @@
     pageInput: document.getElementById("page-input"),
     pageTotal: document.getElementById("page-total"),
     canvas: document.getElementById("pdf-canvas"),
+    zoomOut: document.getElementById("zoom-out"),
+    zoomIn: document.getElementById("zoom-in"),
+    zoomFit: document.getElementById("zoom-fit"),
+    zoomLabel: document.getElementById("zoom-label"),
     pageText: document.getElementById("page-text"),
     resultMeta: document.getElementById("result-meta"),
     summaryText: document.getElementById("summary-text"),
@@ -59,6 +67,12 @@
     chatForm: document.getElementById("chat-form"),
     chatInput: document.getElementById("chat-input"),
     chatSend: document.getElementById("chat-send"),
+    openChatBtn: document.getElementById("open-chat-btn"),
+    closeChatBtn: document.getElementById("close-chat-btn"),
+    clearChatBtn: document.getElementById("clear-chat-btn"),
+    chatDrawer: document.getElementById("chat-drawer"),
+    viewerPanel: document.getElementById("viewer-panel"),
+    resultsPanel: document.getElementById("results-panel"),
   };
 
   function showBanner(message, ok = false) {
@@ -94,6 +108,7 @@
         ids: state.library.map((item) => item.id),
         id: state.document?.id || state.library[0].id,
         page: state.page,
+        zoom: state.zoom,
         length: state.length,
         scope: currentScope(),
         selectedPages: Array.from(state.selectedPages).sort((a, b) => a - b),
@@ -136,23 +151,47 @@
     els.copyBtn.disabled = true;
     els.exportTxt.disabled = true;
     els.exportPdf.disabled = true;
+    state.openCitations = new Set();
     renderChat([]);
     setChatReady(false, "Preparing this document for questions…");
+  }
+
+  function syncPanelHeights() {
+    if (!els.viewerPanel || !els.resultsPanel || els.workspace.classList.contains("hidden")) return;
+    const height = Math.round(els.viewerPanel.getBoundingClientRect().height);
+    if (height > 0) els.resultsPanel.style.height = `${height}px`;
+  }
+
+  function updateClearChatBtn() {
+    els.clearChatBtn.disabled = state.asking || !(state.chatHistory || []).length;
+  }
+
+  function setChatOpen(isOpen) {
+    state.chatOpen = Boolean(isOpen);
+    els.chatDrawer.classList.toggle("hidden", !state.chatOpen);
+    els.openChatBtn.setAttribute("aria-expanded", String(state.chatOpen));
+    syncPanelHeights();
+    if (state.chatOpen && !els.chatInput.disabled) {
+      els.chatInput.focus();
+    }
   }
 
   function setChatReady(isReady, message) {
     els.chatInput.disabled = !isReady || state.asking;
     els.chatSend.disabled = !isReady || state.asking;
     els.ragStatus.textContent = message;
+    updateClearChatBtn();
   }
 
   function renderChat(history) {
     const items = history || [];
+    state.chatHistory = items;
     if (!items.length) {
       els.chatLog.innerHTML = '<p class="muted">Ask a question about the selected PDF.</p>';
+      updateClearChatBtn();
       return;
     }
-    els.chatLog.innerHTML = items.map((item) => {
+    els.chatLog.innerHTML = items.map((item, index) => {
       const pages = item.pages?.length ? `Pages ${item.pages.join(", ")}` : "";
       const confidence = item.confidence?.label ? `Confidence: ${item.confidence.label}` : "";
       const meta = [pages, confidence].filter(Boolean).join(" · ");
@@ -162,10 +201,27 @@
       const conflicts = (item.contradictions || []).map((conflict) => (
         `<p class="chat-sources">Conflict: ${escapeHtml(conflict.detail || "")}</p>`
       )).join("");
-      const details = `${meta ? `<p class="chat-sources">${escapeHtml(meta)}</p>` : ""}${citations}${conflicts}`;
+      const citationCount = (item.citations || []).length;
+      const citationsOpen = state.openCitations.has(index);
+      const citationToggle = citationCount
+        ? `<button type="button" class="citation-toggle" data-citation-index="${index}" aria-expanded="${citationsOpen}">${citationsOpen ? "Hide citations" : "Show citations"}</button>`
+        : "";
+      const citationList = citationCount
+        ? `<div class="citation-list${citationsOpen ? "" : " hidden"}">${citations}</div>`
+        : "";
+      const details = `${meta ? `<p class="chat-sources">${escapeHtml(meta)}</p>` : ""}${citationToggle}${citationList}${conflicts}`;
       return `<div class="chat-msg ${item.role === "user" ? "user" : "assistant"}">${escapeHtml(item.text)}${details}</div>`;
     }).join("");
     els.chatLog.scrollTop = els.chatLog.scrollHeight;
+    updateClearChatBtn();
+  }
+
+  function toggleCitations(index) {
+    if (state.openCitations.has(index)) state.openCitations.delete(index);
+    else state.openCitations.add(index);
+    const scrollTop = els.chatLog.scrollTop;
+    renderChat(state.chatHistory);
+    els.chatLog.scrollTop = scrollTop;
   }
 
   function applyRagState(document) {
@@ -187,20 +243,50 @@
     else state.library.push(summary);
   }
 
+  function infoIcon() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6"></path><path d="M12 8h.01"></path></svg>';
+  }
+
+  function trashIcon() {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"></path><path d="M9 7V5h6v2"></path><path d="M7 7l1 13h8l1-13"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>';
+  }
+
   function renderLibrary() {
     els.docCount.textContent = `${state.library.length} / ${MAX_FILES}`;
     els.addFilesBtn.disabled = state.library.length >= MAX_FILES;
     els.fileList.innerHTML = "";
     state.library.forEach((item) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "file-item" + (state.document?.id === item.id ? " active" : "");
+      const card = document.createElement("div");
+      const isActive = state.document?.id === item.id;
+      const infoOpen = state.openDocInfo.has(item.id);
       const pageLabel = item.pageCount === 1 ? "1 page" : `${item.pageCount} pages`;
-      button.innerHTML = `${escapeHtml(item.filename)}<span>${pageLabel} · ${escapeHtml(item.sizeLabel)}</span>`;
-      button.addEventListener("click", () => {
+      card.className = "file-card" + (isActive ? " active" : "");
+      card.innerHTML = `
+        <div class="file-row">
+          <button type="button" class="file-item">${escapeHtml(item.filename)}</button>
+          <button type="button" class="file-icon-btn file-info-btn" aria-expanded="${infoOpen}" aria-label="Show details for ${escapeHtml(item.filename)}">${infoIcon()}</button>
+          <button type="button" class="file-icon-btn file-delete" aria-label="Remove ${escapeHtml(item.filename)}">${trashIcon()}</button>
+        </div>
+        <dl class="file-info${infoOpen ? "" : " hidden"}">
+          <div><dt>Pages</dt><dd>${escapeHtml(pageLabel)}</dd></div>
+          <div><dt>Extracted words</dt><dd>${escapeHtml(String(item.totalWords ?? "—"))}</dd></div>
+          <div><dt>File size</dt><dd>${escapeHtml(item.sizeLabel || "—")}</dd></div>
+        </dl>
+      `;
+      card.querySelector(".file-item").addEventListener("click", () => {
         if (state.document?.id !== item.id) selectDocument(item.id);
       });
-      els.fileList.appendChild(button);
+      card.querySelector(".file-info-btn").addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (state.openDocInfo.has(item.id)) state.openDocInfo.delete(item.id);
+        else state.openDocInfo.add(item.id);
+        renderLibrary();
+      });
+      card.querySelector(".file-delete").addEventListener("click", (event) => {
+        event.stopPropagation();
+        removeDocument(item.id);
+      });
+      els.fileList.appendChild(card);
     });
   }
 
@@ -260,12 +346,22 @@
     }
   }
 
+  async function clearChat() {
+    if (!state.document || state.asking || !(state.chatHistory || []).length) return;
+    hideBanner();
+    try {
+      const response = await fetch(`/api/documents/${state.document.id}/chat`, { method: "DELETE" });
+      const data = await parseJson(response);
+      state.document.chatHistory = data.chatHistory || [];
+      state.openCitations = new Set();
+      renderChat([]);
+    } catch (error) {
+      showBanner(error.message);
+    }
+  }
+
   function renderMeta() {
     const doc = state.document;
-    els.metaFilename.textContent = doc.filename;
-    els.metaSize.textContent = doc.sizeLabel;
-    els.metaPages.textContent = String(doc.pageCount);
-    els.metaWords.textContent = String(doc.totalWords);
     els.pageTotal.textContent = `/ ${doc.pageCount}`;
     els.pageInput.max = String(doc.pageCount);
   }
@@ -293,15 +389,40 @@
     els.pageText.textContent = page?.text || "No selectable text on this page.";
   }
 
+  function clampZoom(value) {
+    const zoom = Number(value);
+    if (!Number.isFinite(zoom)) return 1;
+    return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(zoom * 10) / 10));
+  }
+
+  function updateZoomUi() {
+    const percent = Math.round(state.zoom * 100);
+    els.zoomLabel.textContent = `${percent}%`;
+    els.zoomOut.disabled = state.zoom <= MIN_ZOOM;
+    els.zoomIn.disabled = state.zoom >= MAX_ZOOM;
+    els.zoomFit.disabled = state.zoom === 1;
+  }
+
+  function setZoom(value, rerender = true) {
+    state.zoom = clampZoom(value);
+    updateZoomUi();
+    saveSession();
+    if (rerender && state.pdf) renderPdfPage();
+  }
+
   async function renderPdfPage() {
-    if (!state.pdf || state.rendering) return;
+    if (!state.pdf) return;
+    if (state.rendering) {
+      state.renderQueued = true;
+      return;
+    }
     state.rendering = true;
     try {
       const page = await state.pdf.getPage(state.page);
       const wrap = els.canvas.parentElement;
       const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(1.35, (wrap.clientWidth - 32) / base.width);
-      const viewport = page.getViewport({ scale: Math.max(scale, 0.6) });
+      const fitScale = Math.max(0.6, Math.min(1.35, (wrap.clientWidth - 32) / base.width));
+      const viewport = page.getViewport({ scale: fitScale * state.zoom });
       const context = els.canvas.getContext("2d");
       els.canvas.width = viewport.width;
       els.canvas.height = viewport.height;
@@ -310,8 +431,14 @@
       els.prevPage.disabled = state.page <= 1;
       els.nextPage.disabled = state.page >= state.document.pageCount;
       updatePageText();
+      updateZoomUi();
     } finally {
       state.rendering = false;
+      syncPanelHeights();
+      if (state.renderQueued) {
+        state.renderQueued = false;
+        renderPdfPage();
+      }
     }
   }
 
@@ -326,6 +453,7 @@
   function showWorkspace() {
     els.empty.classList.add("hidden");
     els.workspace.classList.remove("hidden");
+    syncPanelHeights();
   }
 
   function showEmpty() {
@@ -472,18 +600,21 @@
     }
   }
 
-  async function removeDocument() {
+  async function removeDocument(docId) {
     hideBanner();
-    if (!state.document) return;
-    const removedId = state.document.id;
+    const removedId = docId || state.document?.id;
+    if (!removedId) return;
     await fetch(`/api/documents/${removedId}`, { method: "DELETE" }).catch(() => {});
     state.library = state.library.filter((item) => item.id !== removedId);
+    state.openDocInfo.delete(removedId);
     if (!state.library.length) {
       await resetWorkspace();
       return;
     }
     renderLibrary();
-    await selectDocument(state.library[0].id);
+    if (state.document?.id === removedId) {
+      await selectDocument(state.library[0].id);
+    }
   }
 
   async function clearDocuments() {
@@ -501,9 +632,11 @@
     state.page = 1;
     state.selectedPages = new Set();
     resetResults();
+    setChatOpen(false);
     renderProgress(null);
     setBusy(false);
     state.asking = false;
+    state.openDocInfo = new Set();
     els.fileInput.value = "";
     els.addFileInput.value = "";
     renderLibrary();
@@ -517,7 +650,7 @@
       result.scope === "all"
         ? "all uploaded PDFs"
         : result.scope === "document"
-          ? "entire document"
+          ? "this document"
           : result.scope === "page"
             ? `page ${result.pages[0]}`
             : `pages ${result.pages.join(", ")}`;
@@ -536,6 +669,7 @@
     els.copyBtn.disabled = false;
     els.exportTxt.disabled = false;
     els.exportPdf.disabled = false;
+    syncPanelHeights();
   }
 
   function escapeHtml(value) {
@@ -678,6 +812,7 @@
         if (!ordered.some((entry) => entry.id === item.id)) ordered.push(item);
       });
       state.library = ordered.slice(0, MAX_FILES);
+      setZoom(saved?.zoom, false);
       const activeId = (saved?.id && state.library.some((item) => item.id === saved.id))
         ? saved.id
         : state.library[0].id;
@@ -732,11 +867,18 @@
       els.addFileInput.click();
     });
     els.addFileInput.addEventListener("change", () => uploadFiles(els.addFileInput.files));
-    els.removeBtn.addEventListener("click", removeDocument);
     els.clearBtn.addEventListener("click", clearDocuments);
     els.prevPage.addEventListener("click", () => goToPage(state.page - 1));
     els.nextPage.addEventListener("click", () => goToPage(state.page + 1));
     els.pageInput.addEventListener("change", () => goToPage(Number(els.pageInput.value) || 1));
+    els.zoomOut.addEventListener("click", () => setZoom(state.zoom - ZOOM_STEP));
+    els.zoomIn.addEventListener("click", () => setZoom(state.zoom + ZOOM_STEP));
+    els.zoomFit.addEventListener("click", () => setZoom(1));
+    els.canvas.parentElement.addEventListener("wheel", (event) => {
+      if (!(event.ctrlKey || event.metaKey) || !state.pdf) return;
+      event.preventDefault();
+      setZoom(state.zoom + (event.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP));
+    }, { passive: false });
     els.summarizeBtn.addEventListener("click", generateSummary);
     els.copyBtn.addEventListener("click", async () => {
       if (!state.result) return;
@@ -745,7 +887,15 @@
     });
     els.exportTxt.addEventListener("click", () => exportSummary("txt"));
     els.exportPdf.addEventListener("click", () => exportSummary("pdf"));
+    els.openChatBtn.addEventListener("click", () => setChatOpen(true));
+    els.closeChatBtn.addEventListener("click", () => setChatOpen(false));
+    els.clearChatBtn.addEventListener("click", clearChat);
     els.chatForm.addEventListener("submit", askQuestion);
+    els.chatLog.addEventListener("click", (event) => {
+      const button = event.target.closest(".citation-toggle");
+      if (!button) return;
+      toggleCitations(Number(button.dataset.citationIndex));
+    });
 
     document.querySelectorAll('input[name="scope"]').forEach((input) => {
       input.addEventListener("change", () => {
@@ -767,15 +917,34 @@
     window.addEventListener("keydown", (event) => {
       if (!state.document) return;
       const tag = (event.target && event.target.tagName) || "";
+      if (event.key === "Escape" && state.chatOpen) {
+        setChatOpen(false);
+        return;
+      }
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (event.key === "ArrowLeft") goToPage(state.page - 1);
       if (event.key === "ArrowRight") goToPage(state.page + 1);
+      if ((event.ctrlKey || event.metaKey) && (event.key === "=" || event.key === "+")) {
+        event.preventDefault();
+        setZoom(state.zoom + ZOOM_STEP);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === "-") {
+        event.preventDefault();
+        setZoom(state.zoom - ZOOM_STEP);
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === "0") {
+        event.preventDefault();
+        setZoom(1);
+      }
     });
     window.addEventListener("resize", () => {
       if (state.pdf) renderPdfPage();
+      else syncPanelHeights();
     });
+    document.querySelector(".extracted")?.addEventListener("toggle", syncPanelHeights);
   }
 
+  updateZoomUi();
   bindDropzone();
   bindWorkspace();
   restoreSession();

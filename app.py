@@ -642,6 +642,18 @@ def export_summary(doc_id: str):
         return error_response(exc.message, exc.status_code)
 
 
+@app.route("/api/documents/<doc_id>/chat", methods=["DELETE"])
+def clear_chat_route(doc_id: str):
+    try:
+        document = get_document(doc_id)
+        document["chatHistory"] = []
+        document["lastAccessedAt"] = _now()
+        persist_meta(document)
+        return jsonify({"ok": True, "chatHistory": []})
+    except PdfError as exc:
+        return error_response(exc.message, exc.status_code)
+
+
 @app.route("/api/documents/<doc_id>/ask", methods=["POST"])
 def ask_document_route(doc_id: str):
     try:

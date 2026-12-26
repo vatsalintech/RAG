@@ -115,6 +115,36 @@ def test_ask_endpoint_uses_ready_index(monkeypatch):
     assert payload["chatHistory"][-1]["role"] == "assistant"
 
 
+def test_clear_chat_removes_history(monkeypatch):
+    client = app.test_client()
+    document = _upload(client)
+    doc_id = document["id"]
+    stored = app_module.DOCUMENTS[doc_id]
+    stored["index"] = {
+        "chunks": [{"page": 1, "text": "Sample text", "embedding": [1.0, 0.0]}]
+    }
+    stored["ragStatus"] = "ready"
+    monkeypatch.setattr(
+        app_module,
+        "ask_document",
+        lambda index, question, cache=None, history=None, document_text="": {
+            "answer": "The sample PDF is used for upload tests.",
+            "pages": [1],
+            "sources": [{"page": 1, "snippet": "Sample text"}],
+        },
+    )
+    asked = client.post(f"/api/documents/{doc_id}/ask", json={"question": "What is this file for?"})
+    assert asked.get_json()["chatHistory"]
+
+    cleared = client.delete(f"/api/documents/{doc_id}/chat")
+    payload = cleared.get_json()
+    assert cleared.status_code == 200
+    assert payload["ok"] is True
+    assert payload["chatHistory"] == []
+    restored = client.get(f"/api/documents/{doc_id}").get_json()
+    assert restored["document"]["chatHistory"] == []
+
+
 def test_ask_endpoint_blocks_jailbreak_questions():
     client = app.test_client()
     document = _upload(client)

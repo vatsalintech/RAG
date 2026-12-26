@@ -67,35 +67,10 @@
         </div>
 
         <div class="panel">
-          <div class="panel-head">
-            <h2>Document</h2>
-            <button type="button" class="btn ghost" id="remove-btn">Remove</button>
-          </div>
-          <dl class="meta">
-            <div>
-              <dt>Filename</dt>
-              <dd id="meta-filename">—</dd>
-            </div>
-            <div>
-              <dt>File size</dt>
-              <dd id="meta-size">—</dd>
-            </div>
-            <div>
-              <dt>Pages</dt>
-              <dd id="meta-pages">—</dd>
-            </div>
-            <div>
-              <dt>Extracted words</dt>
-              <dd id="meta-words">—</dd>
-            </div>
-          </dl>
-        </div>
-
-        <div class="panel">
           <h2>Summarize</h2>
           <fieldset>
             <legend>Scope</legend>
-            <label class="choice"><input type="radio" name="scope" value="document" checked /> Entire document</label>
+            <label class="choice"><input type="radio" name="scope" value="document" checked /> This document</label>
             <label class="choice"><input type="radio" name="scope" value="page" /> Current page</label>
             <label class="choice"><input type="radio" name="scope" value="pages" /> Selected pages</label>
             <label class="choice"><input type="radio" name="scope" value="all" /> All uploaded PDFs</label>
@@ -119,17 +94,25 @@
         </div>
       </aside>
 
-      <section class="viewer-panel panel">
-        <div class="panel-head">
+      <section class="viewer-panel panel" id="viewer-panel">
+        <div class="panel-head preview-head">
           <h2>Preview</h2>
-          <div class="pager">
-            <button type="button" class="btn ghost" id="prev-page">Previous</button>
-            <label>
-              Page
-              <input id="page-input" type="number" min="1" value="1" />
-              <span id="page-total">/ 1</span>
-            </label>
-            <button type="button" class="btn ghost" id="next-page">Next</button>
+          <div class="preview-tools">
+            <div class="zoom-controls" role="group" aria-label="Preview zoom">
+              <button type="button" class="btn ghost" id="zoom-out" aria-label="Zoom out">−</button>
+              <span id="zoom-label">100%</span>
+              <button type="button" class="btn ghost" id="zoom-in" aria-label="Zoom in">+</button>
+              <button type="button" class="btn ghost" id="zoom-fit">Fit</button>
+            </div>
+            <div class="pager">
+              <button type="button" class="btn ghost" id="prev-page">Previous</button>
+              <label>
+                Page
+                <input id="page-input" type="number" min="1" value="1" />
+                <span id="page-total">/ 1</span>
+              </label>
+              <button type="button" class="btn ghost" id="next-page">Next</button>
+            </div>
           </div>
         </div>
         <div class="canvas-wrap">
@@ -141,7 +124,12 @@
         </details>
       </section>
 
-      <section class="results-panel panel">
+      <section class="results-panel panel" id="results-panel">
+        <div class="chat-launch">
+          <button type="button" class="btn primary" id="open-chat-btn" aria-expanded="false" aria-controls="chat-drawer">
+            Ask this PDF
+          </button>
+        </div>
         <div class="panel-head">
           <h2>Summary</h2>
           <div class="export-actions">
@@ -150,16 +138,24 @@
             <button type="button" class="btn ghost" id="export-pdf" disabled>Export as PDF</button>
           </div>
         </div>
-        <p id="result-meta" class="muted">Generate a summary to see results here.</p>
-        <article id="summary-text" class="summary-text"></article>
-        <div id="takeaways-block" class="hidden">
-          <h3>Important takeaways</h3>
-          <ul id="takeaways"></ul>
+        <div class="summary-body">
+          <p id="result-meta" class="muted">Generate a summary to see results here.</p>
+          <article id="summary-text" class="summary-text"></article>
+          <div id="takeaways-block" class="hidden">
+            <h3>Important takeaways</h3>
+            <ul id="takeaways"></ul>
+          </div>
         </div>
-        <div class="chat-panel">
+        <div id="chat-drawer" class="chat-drawer hidden" role="dialog" aria-labelledby="chat-title">
           <div class="panel-head">
-            <h2>Ask this PDF</h2>
-            <p id="rag-status" class="muted">Preparing this document for questions…</p>
+            <div>
+              <h2 id="chat-title">Ask this PDF</h2>
+              <p id="rag-status" class="muted">Preparing this document for questions…</p>
+            </div>
+            <div class="chat-actions">
+              <button type="button" class="btn ghost" id="clear-chat-btn" disabled>Clear</button>
+              <button type="button" class="btn ghost" id="close-chat-btn">Close</button>
+            </div>
           </div>
           <div id="chat-log" class="chat-log">
             <p class="muted">Ask a question about the uploaded PDF.</p>

@@ -10,9 +10,9 @@ Requires **Python 3.12**.
 
 - Upload up to 20 PDFs from your computer
 - Switch between uploaded PDFs
-- Preview the selected PDF and move between pages
-- Show filename, file size, and page count
-- Remove one PDF or clear the whole set
+- Preview the selected PDF, move between pages, and zoom in or out
+- Show filename in the Documents list, with file size, page count, and extracted words behind an info button
+- Remove one PDF with the trash icon, or clear the whole set
 - Detect invalid or corrupted PDFs
 - Extract text from the document
 - Summarize the whole file, the current page, selected pages, or all uploaded PDFs together
@@ -23,8 +23,8 @@ Requires **Python 3.12**.
 - Pace Gemini requests and retry automatically when free-tier rate limits are hit
 - Show important takeaways
 - Copy or download the result as TXT, or export it as PDF
-- Ask questions about the selected PDF and see the pages used for the answer
-- Keep answers grounded in retrieved PDF excerpts, with citations, confidence, and abstention when support is weak
+- Open a chat panel to ask questions about the selected PDF, then clear the conversation when needed
+- Keep answers grounded in retrieved PDF excerpts, with citations hidden until requested, plus confidence and abstention when support is weak
 - Reuse cached answers, retrievals, and embeddings for repeated or similar questions
 - Block common prompt-injection and jailbreak questions
 - Scan retrieved PDF excerpts for hidden instruction-like text

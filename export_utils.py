@@ -19,11 +19,11 @@ FONT_CANDIDATES = [
 
 def scope_label(result: Dict) -> str:
     return {
-        "document": "Entire document",
+        "document": "This document",
         "page": f"Page {result['pages'][0]}",
         "pages": "Pages " + ", ".join(str(page) for page in result["pages"]),
         "all": "All uploaded PDFs",
-    }.get(result.get("scope", "document"), "Entire document")
+    }.get(result.get("scope", "document"), "This document")
 
 
 def build_export_text(document: Dict, result: Dict) -> str:
