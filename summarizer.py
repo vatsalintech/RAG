@@ -6,9 +6,8 @@ are merged into one final short, medium, or detailed summary.
 
 from __future__ import annotations
 
-import json
 import re
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Sequence
 
 from google.genai import types
 
@@ -16,9 +15,9 @@ from gemini_client import (
     MAX_GEMINI_ATTEMPTS,
     PACER,
     ProgressFn,
-    api_key as _api_key,
     call_with_retries,
     chat_model as _model_name,
+    extract_json,
     get_client,
 )
 
@@ -77,7 +76,6 @@ LENGTH_PROFILES = {
 # Soft limits: keep free-tier requests smaller and more reliable.
 SINGLE_PASS_MAX_CHARS = 90_000
 CHUNK_TARGET_CHARS = 28_000
-MAX_TAKEAWAYS = 6
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9'-]*")
 
 
@@ -155,22 +153,7 @@ def _chunk_pages(pages: Sequence[Dict], target_chars: int = CHUNK_TARGET_CHARS) 
 
 
 def _extract_json(raw: str) -> Dict:
-    text = (raw or "").strip()
-    if not text:
-        raise SummarizerError("Gemini returned an empty response. Please try again.")
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if not match:
-            raise SummarizerError("Gemini returned a response that could not be parsed.")
-        data = json.loads(match.group(0))
-    if not isinstance(data, dict):
-        raise SummarizerError("Gemini returned an unexpected response format.")
-    return data
+    return extract_json(raw, error_cls=SummarizerError)
 
 
 def _normalize_list(value, limit: int) -> List[str]:
@@ -516,9 +499,3 @@ def summarize_library(
         "documentCount": len(sources),
         "filenames": [document.get("filename") for document in sources],
     }
-
-
-def summarize_text(text: str, length: str = "medium", progress: ProgressFn = None) -> Dict:
-    """Compatibility helper for plain-text summarization."""
-    fake_pages = [{"page": 1, "text": text}]
-    return summarize_pages(fake_pages, [1], length=length, progress=progress)

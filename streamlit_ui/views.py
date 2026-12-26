@@ -207,12 +207,20 @@ def inject_styles() -> None:
           button[kind="secondary"]:hover { background: #f4eee3 !important; }
 
           /* Unified Documents file cards (placed AFTER base button rules) */
+          [class*="st-key-doc_list"] [data-testid="stVerticalBlock"],
+          [class*="st-key-doc_list"] > div {
+            gap: 0.35rem !important;
+          }
           [class*="st-key-doc_row_"] {
             background: #ffffff !important;
             border: 1px solid #d8d0c2 !important;
             border-radius: 12px !important;
-            padding: 2px 4px !important;
-            margin-bottom: 6px !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: hidden !important;
+          }
+          [class*="st-key-doc_row_"] [data-testid="stVerticalBlock"] {
+            gap: 0 !important;
           }
           [class*="st-key-doc_row_active_"] {
             background: #f3ebe0 !important;
@@ -221,9 +229,9 @@ def inject_styles() -> None:
           }
           [class*="st-key-doc_row_"] [data-testid="stHorizontalBlock"] {
             gap: 2px !important;
+            padding: 2px 4px !important;
           }
-          [class*="st-key-doc_row_"] button[kind="secondary"],
-          [class*="st-key-doc_row_"] button[kind="primary"] {
+          [class*="st-key-doc_row_"] button[kind="secondary"] {
             background: transparent !important;
             border: 0 !important;
             box-shadow: none !important;
@@ -232,15 +240,16 @@ def inject_styles() -> None:
             border-radius: 8px !important;
             color: #1c2430 !important;
           }
-          [class*="st-key-doc_row_"] button[kind="secondary"] p,
-          [class*="st-key-doc_row_"] button[kind="primary"] p {
+          [class*="st-key-doc_row_"] button[kind="secondary"] p {
             color: #1c2430 !important;
           }
-          [class*="st-key-doc_row_"] button[kind="secondary"]:hover,
-          [class*="st-key-doc_row_"] button[kind="primary"]:hover {
+          [class*="st-key-doc_row_"] button[kind="secondary"]:hover {
             background: rgba(28, 36, 48, 0.06) !important;
           }
-          [class*="st-key-select_"] button {
+          [class*="st-key-select_"] button,
+          [class*="st-key-select_"] button > div,
+          [class*="st-key-select_"] button [data-testid="stMarkdownContainer"] {
+            width: 100% !important;
             display: flex !important;
             justify-content: flex-start !important;
             text-align: left !important;
@@ -259,14 +268,11 @@ def inject_styles() -> None:
             font-weight: 700 !important;
           }
           [class*="st-key-del_"] button[kind="secondary"],
-          [class*="st-key-del_"] button[kind="secondary"] p,
-          [class*="st-key-del_"] button[kind="primary"],
-          [class*="st-key-del_"] button[kind="primary"] p {
+          [class*="st-key-del_"] button[kind="secondary"] p {
             color: #c43434 !important;
             padding: 4px 2px !important;
           }
-          [class*="st-key-info_"] button[kind="secondary"],
-          [class*="st-key-info_"] button[kind="primary"] {
+          [class*="st-key-info_"] button[kind="secondary"] {
             padding: 4px 2px !important;
             font-weight: 600 !important;
           }
@@ -277,7 +283,6 @@ def inject_styles() -> None:
           }
           [class*="st-key-generate_summary_btn"] button,
           [class*="st-key-open_chat_btn"] button,
-          [class*="st-key-ask_form_submit"] button,
           [data-testid="stFormSubmitButton"] button {
             background: #c45c26 !important;
             border: 1px solid #c45c26 !important;
@@ -309,28 +314,33 @@ def inject_styles() -> None:
             padding: 0.45rem 0.7rem !important;
           }
 
-          /* File info card */
+          /* File info card — contained neatly with crisp contrast */
+          [class*="st-key-doc_row_"] [data-testid="stElementContainer"] {
+            margin: 0 !important;
+          }
           .askpdf-doc-info {
-            background: #f7f3eb;
-            border-top: 1px solid #e5ddd0;
-            border-radius: 0 0 10px 10px;
-            padding: 6px 10px 8px;
-            margin: 2px 0 2px;
-            font-size: 0.82rem;
+            width: 100%;
+            box-sizing: border-box;
+            background: #e8e1d5;
+            border-top: 1px solid #cfc4b2;
+            padding: 7px 12px;
+            margin: 0;
+            font-size: 0.81rem;
             color: #1c2430;
           }
           .askpdf-doc-info.active {
-            background: #ebe2d3;
-            border-top: 1px solid #d8c8b1;
+            background: #e3d3bc;
+            border-top: 1px solid #cfa98a;
             color: #1c2430;
           }
           .askpdf-doc-info div {
             display: flex;
             justify-content: space-between;
+            gap: 8px;
             padding: 2px 0;
           }
-          .askpdf-doc-info span { color: #5d6876; }
-          .askpdf-doc-info.active span { color: #5d6876; }
+          .askpdf-doc-info span { color: #4a5563; }
+          .askpdf-doc-info.active span { color: #4a4035; }
 
           /* Summary & chat */
           .askpdf-meta {

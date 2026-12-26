@@ -55,7 +55,6 @@ def test_chunk_pages_splits_long_documents():
 def test_rate_limit_retries_then_succeeds(monkeypatch):
     sleeps = []
     monkeypatch.setattr(gemini_client.time, "sleep", lambda seconds: sleeps.append(seconds))
-    monkeypatch.setattr(summarizer, "_api_key", lambda: "test-key")
 
     def handler(call_number, _kwargs):
         if call_number == 1:
@@ -75,7 +74,6 @@ def test_rate_limit_retries_then_succeeds(monkeypatch):
 
 def test_rate_limit_gives_up_after_retries(monkeypatch):
     monkeypatch.setattr(gemini_client.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(summarizer, "_api_key", lambda: "test-key")
     def always_quota(*_args):
         raise Exception("quota exceeded")
 
@@ -93,7 +91,6 @@ def test_rate_limit_gives_up_after_retries(monkeypatch):
 def test_busy_gemini_retries_then_succeeds(monkeypatch):
     sleeps = []
     monkeypatch.setattr(gemini_client.time, "sleep", lambda seconds: sleeps.append(seconds))
-    monkeypatch.setattr(summarizer, "_api_key", lambda: "test-key")
 
     def handler(call_number, _kwargs):
         if call_number == 1:
@@ -139,7 +136,6 @@ def test_pacer_waits_between_requests(monkeypatch):
 
 
 def test_library_summary_covers_multiple_documents(monkeypatch):
-    monkeypatch.setattr(summarizer, "_api_key", lambda: "test-key")
     monkeypatch.setattr(gemini_client.time, "sleep", lambda _seconds: None)
 
     def handler(_call_number, _kwargs):

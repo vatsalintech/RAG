@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
 import time
-from typing import Callable, List, Optional, Type
+from typing import Callable, Dict, List, Optional, Type
 
 from google import genai
 
@@ -252,3 +253,22 @@ def call_with_retries(
         f"Gemini could not {label} right now. Please try again.",
         502,
     ) from last_error
+
+
+def extract_json(raw: str, *, error_cls: Type[Exception] = GeminiApiError) -> Dict:
+    text = (raw or "").strip()
+    if not text:
+        raise error_cls("Gemini returned an empty response. Please try again.")
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if not match:
+            raise error_cls("Gemini returned a response that could not be parsed.")
+        data = json.loads(match.group(0))
+    if not isinstance(data, dict):
+        raise error_cls("Gemini returned an unexpected response format.")
+    return data

@@ -8,7 +8,7 @@ import shutil
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Set
+from typing import Dict, Optional, Set
 
 
 DEFAULT_STORE = Path(__file__).resolve().parent / "uploads"
@@ -165,13 +165,6 @@ def delete_document(doc_id: str) -> None:
     folder = document_dir(doc_id)
     if folder.exists():
         shutil.rmtree(folder, ignore_errors=True)
-
-
-def existing_ids() -> Iterable[str]:
-    root = store_dir()
-    if not root.is_dir():
-        return []
-    return [folder.name for folder in root.iterdir() if folder.is_dir()]
 
 
 def _folder_timestamp(folder: Path) -> Optional[datetime]:

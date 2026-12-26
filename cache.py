@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from typing import Dict, List, Optional, Sequence
 
@@ -299,7 +298,3 @@ def store_cached_embedding(
 def flush_embedding_cache() -> None:
     if _EMBEDDING_MEMORY:
         _save_embedding_disk_cache()
-
-
-def clear_embedding_memory() -> None:
-    _EMBEDDING_MEMORY.clear()

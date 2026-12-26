@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 from typing import Dict, List, Optional, Sequence
 
@@ -12,15 +11,13 @@ from google.genai import types
 from gemini_client import (
     MAX_GEMINI_ATTEMPTS,
     PACER,
-    api_key as _api_key,
     call_with_retries,
     chat_model as _chat_model,
     embed_model as _embed_model,
+    extract_json,
     get_client,
 )
 from rag_history import (
-    FOLLOWUP_RE,
-    HISTORY_TURNS,
     format_history,
     history_fingerprint,
     local_followup_rewrite,
@@ -28,8 +25,6 @@ from rag_history import (
     normalize_history,
 )
 from rag_index import (
-    CHUNK_CHARS,
-    CHUNK_OVERLAP,
     EMBED_BATCH_SIZE,
     LIBRARY_TOP_K,
     TOP_K,
@@ -170,20 +165,7 @@ def retrieve_chunks(
 
 
 def _extract_json(raw: str) -> Dict:
-    text = (raw or "").strip()
-    if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*", "", text)
-        text = re.sub(r"\s*```$", "", text)
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if not match:
-            raise RagError("Gemini returned a response that could not be parsed.")
-        data = json.loads(match.group(0))
-    if not isinstance(data, dict):
-        raise RagError("Gemini returned an unexpected response format.")
-    return data
+    return extract_json(raw, error_cls=RagError)
 
 
 def rewrite_followup(question: str, history: Optional[Sequence[Dict]]) -> str:

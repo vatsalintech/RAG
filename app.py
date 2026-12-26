@@ -15,7 +15,6 @@ from flask import Flask, jsonify, render_template, request, send_file
 from app_helpers import (
     VALID_CHAT_SCOPES,
     VALID_LENGTHS,
-    VALID_SCOPES,
     assistant_history_entry as _assistant_history_entry,
     document_summary,
     public_document as _shape_public_document,
@@ -100,12 +99,8 @@ def cleanup_store() -> None:
         keep_ids.update(DOCUMENTS)
     cleanup_expired(keep_ids=keep_ids)
     for doc_id in list(DOCUMENTS):
-        if doc_id not in keep_ids and not (document_dir_exists(doc_id)):
+        if doc_id not in keep_ids and load_document(doc_id) is None:
             DOCUMENTS.pop(doc_id, None)
-
-
-def document_dir_exists(doc_id: str) -> bool:
-    return load_document(doc_id) is not None
 
 
 def load_persisted_documents() -> None:
